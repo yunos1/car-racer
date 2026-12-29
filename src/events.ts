@@ -6,24 +6,8 @@ import type { Controls } from './input'
 import { stormPools } from './endurance'
 import { dt } from './motion'
 
-export const names = {
-  yellow: '临时黄旗',
-  safety: '安全车',
-  virtual: '虚拟安全车',
-  rain: '突然降雨',
-  pool: '局部积水',
-  wind: '强烈侧风',
-  debris: '赛道碎片',
-  repair: '临时维修区',
-  charge: '超级充能圈',
-  bounty: '最快圈悬赏',
-  double: '最后一圈双倍积分',
-  sunset: '日落变化',
-  outage: '隧道停电',
-  shortcut: '临时开放捷径',
-  sprint: '冲刺赛段',
-  clean: '无碰撞挑战',
-}
+import { eventNames as names } from './schedule'
+export { names }
 export type EventId = keyof typeof names
 export type Incident = {
   id: EventId
@@ -31,6 +15,7 @@ export type Incident = {
   end: number
   phase: 'waiting' | 'live' | 'done'
   since: number
+  finishedAt?: number
   patches: Patch[]
   result: string
   side: number
@@ -151,6 +136,8 @@ export function plan(r: Race, seed: number) {
 
 export class Director {
   list: Incident[]
+  announcement = ''
+  announcedAt = -Infinity
   bonus = 0
   double = false
   hits = 0
@@ -199,6 +186,8 @@ export class Director {
     const r = this.r
     e.phase = 'live'
     e.since = r.time
+    this.announcement = (this.announcedAt === r.time ? this.announcement + ' · ' : '') + names[e.id]
+    this.announcedAt = r.time
     if (e.id === 'clean') this.cleanStart = this.hits
     if (controls.includes(e.id)) {
       const s = [r.progress, ...r.rivals.map((x) => x.s)]
@@ -221,6 +210,7 @@ export class Director {
   finish(e: Incident) {
     const { r } = this
     e.phase = 'done'
+    e.finishedAt = r.time
     if (e.patches.length) r.road.patches = []
     if (e.id === 'repair' && !e.result) e.result = '未进站'
     if (e.id === 'clean') {

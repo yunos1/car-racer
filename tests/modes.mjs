@@ -61,6 +61,25 @@ const overlap = async () =>
 try {
   await page.context().setOffline(true)
   await page.addInitScript(() => {
+    // In-memory, user-selected folder. No network or real drive is used.
+    window.showDirectoryPicker = async () => ({
+      async getFileHandle(name, { create } = {}) {
+        if (name !== 'Cruise-Horizon.json') throw Error('unexpected file')
+        if (window.syncData === undefined && !create) throw new DOMException('', 'NotFoundError')
+        window.syncData ??= ''
+        return {
+          getFile: async () => new Blob([window.syncData]),
+          createWritable: async () => {
+            let pending
+            return {
+              write: async text => { pending = text },
+              close: async () => { window.syncData = pending },
+              abort: async () => {},
+            }
+          },
+        }
+      },
+    })
     window.frameQueue = []
     window.ms = 1000
     Date.now = () => 325807
@@ -130,8 +149,9 @@ try {
   assert.match(await ui(), /→ 半雨胎/)
   await page.evaluate(() => {
     window.buttons = Array.from({ length: 16 }, () => ({ value: 0 }))
+    window.connected = true
     Object.defineProperty(navigator, 'getGamepads', {
-      value: () => [{ axes: [0], buttons: window.buttons }],
+      value: () => window.connected ? [{ index: 0, id: 'pad', axes: [0], buttons: window.buttons }] : [null],
     })
   })
   const pad = async (id) => {
@@ -146,6 +166,18 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'fit2')
   await pad(11)
   assert.match(await ui(), /→ 硬胎/)
+  await page.evaluate(() => { window.buttons[9].value = 1 })
+  await advance(2)
+  assert(await button('resume').count())
+  await page.evaluate(() => { window.connected = false })
+  await advance(1)
+  assert.match(await page.locator('.pad-status').innerText(), /已断开/)
+  await page.evaluate(() => { window.connected = true })
+  await advance(2)
+  assert.match(await page.locator('.pad-status').innerText(), /已连接/)
+  assert.equal(await button('resume').count(), 0)
+  await page.evaluate(() => { window.buttons[9].value = 0 })
+  await advance(1)
   for (const [width, height] of [
     [720, 420],
     [960, 540],
@@ -266,6 +298,64 @@ try {
   assert.equal(legacy.prefs.keys.tele, 'KeyB')
   assert.equal(legacy.xp, 400)
   assert.equal(legacy.board['0.0.0.0.1'][0].time, 77)
+  await click('board')
+  await select('mode', 0)
+  await select('map', 0)
+  assert.match(await ui(), /历史成绩 · 未记录排程/)
+  assert.match(await ui(), /此排程暂无成绩/)
+  await click('home')
+  await click('settings')
+  const download = page.waitForEvent('download')
+  await click('exportSave')
+  const file = await download
+  const path = await file.path()
+  const load = async (payload, status) => {
+    const chooser = page.waitForEvent('filechooser')
+    await click('importSave')
+    await (await chooser).setFiles(payload)
+    await page.waitForFunction(text => document.querySelector('.profile-status')?.textContent.includes(text),
+      status, { polling: 100 })
+  }
+  await load({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') }, '导入失败')
+  assert.equal((await stored()).xp, 400)
+  await load({ name: 'old.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ xp: 120, configs: {}, board: {}, prefs: { quality: 0 } })) },
+    '已导入')
+  assert.equal((await stored()).xp, 120)
+  await click('back')
+  await click('settings')
+  await load(path, '已导入')
+  assert.equal((await stored()).xp, 400)
+  await page.evaluate(() => {
+    const key = 'cruise-horizon.v1'
+    localStorage.setItem(key + '.backup', localStorage.getItem(key))
+    localStorage.setItem(key, '{')
+  })
+  await page.reload()
+  await ready()
+  assert.equal((await stored()).xp, 400)
+  await click('settings')
+  await click('settingsTab4')
+  const folder = async (name, outcome) => {
+    await click('folder' + name)
+    await page.waitForFunction(text => document.querySelector('.profile-status')?.textContent.includes(text),
+      outcome, { polling: 100 })
+  }
+  await folder('Choose', '首次写入')
+  await folder('Push', '已写入')
+  assert.equal(await page.evaluate(() => JSON.parse(window.syncData).save.xp), 400)
+  await page.evaluate(() => {
+    const file = JSON.parse(window.syncData)
+    file.save.xp = 777
+    window.syncData = JSON.stringify(file)
+  })
+  await folder('Push', '其他位置更改')
+  assert.equal((await stored()).xp, 400)
+  page.once('dialog', dialog => dialog.accept())
+  await folder('Pull', '已读取')
+  assert.equal((await stored()).xp, 777)
+  await folder('Disconnect', '已断开')
+  console.log('Download/import, damaged JSON, backup recovery and simulated folder conflict OK')
   assert.deepEqual(errors, [])
   console.log('9 modes, HUD, item rebinding, elimination, season restart and resume offline OK')
 } finally {

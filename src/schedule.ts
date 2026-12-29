@@ -1,6 +1,25 @@
 import type { Patch } from './course'
 import type { EventId, Incident } from './events'
 
+export const eventNames = {
+  yellow: '临时黄旗',
+  safety: '安全车',
+  virtual: '虚拟安全车',
+  rain: '突然降雨',
+  pool: '局部积水',
+  wind: '强烈侧风',
+  debris: '赛道碎片',
+  repair: '临时维修区',
+  charge: '超级充能圈',
+  bounty: '最快圈悬赏',
+  double: '最后一圈双倍积分',
+  sunset: '日落变化',
+  outage: '隧道停电',
+  shortcut: '临时开放捷径',
+  sprint: '冲刺赛段',
+  clean: '无碰撞挑战',
+}
+
 // Bump this when the planner, terrain or forecast changes incompatibly.
 export const eventVersion = 1
 export type Conditions = {
@@ -44,6 +63,8 @@ export type Recording = {
   time: number
   frames: number[][]
   events: ScheduledEvent[]
+  eventTimes?: { start: number; end: number }[]
+  clip?: [number, number]
   weather: Change[]
   tires: Change[]
   sectors: number[]

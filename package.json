@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node scripts/tests.mjs",
+    "test:soak": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx tests/soak.ts",
     "test:modes": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx tests/challenges.ts drive",
     "test:browser": "node tests/browser.mjs",
     "test:lap": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx tests/lap.mjs",

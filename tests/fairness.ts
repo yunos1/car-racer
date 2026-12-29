@@ -69,7 +69,7 @@ const name = slot + '.ghost.terrain.' + key
 const original = memory.get(name)!
 for (const patch of [
   { seed: 999 }, { eventVersion: 0 }, { time: 0 }, { frames: [[1,2],[1,2]] },
-  { weather: [] }, { tires: [{ time: 0, distance: 0, id: 9 }] }, { events: null },
+  { clip: [88, 4] }, { eventTimes: [] }, { weather: [] }, { tires: [{ time: 0, distance: 0, id: 9 }] }, { events: null },
 ]) {
   memory.set(name, JSON.stringify({ ...log, ...patch }))
   assert.equal(loadGhost(), undefined)

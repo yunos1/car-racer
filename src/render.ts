@@ -1,4 +1,5 @@
 import { LakeReflection } from './reflection'
+import { FrameBudget } from './performance'
 import { Exposure } from './post'
 import * as T from 'three'
 import { dispose, environment, box, lit } from './art'
@@ -22,6 +23,7 @@ export class Renderer {
   scene = new T.Scene()
   post = new Exposure()
   reflection = new LakeReflection()
+  private budget = new FrameBudget()
   beams = new T.SpotLight(0xfff4d8, 0, 56, 0.54, 0.64, 1.04)
   rig = new Rig()
   model!: Model
@@ -69,10 +71,34 @@ export class Renderer {
     addEventListener('resize', () => this.resize())
   }
   resize() {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, [0.7, 1, 1.6][prefs.quality]))
+    const maxRatio = Math.min([0.7, 1, 1.6][prefs.quality], [1.6, 1, 0.7][this.budget.level])
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, maxRatio))
     this.renderer.setSize(innerWidth, innerHeight, false)
     this.rig.cam.aspect = innerWidth / innerHeight
     this.rig.cam.updateProjectionMatrix()
+  }
+  adapt(delta: number) {
+    if (prefs.adaptive && prefs.quality > 0 && this.budget.sample(delta)) this.detail()
+  }
+  private detail() {
+    const level = this.budget.level
+    this.resize()
+    this.reflection.detail = level
+    this.reflection.previous = undefined
+    this.reflection.target.setSize(level ? 320 : 512, level ? 180 : 288)
+    const { sun, group } = this.land
+    const shadow = sun.shadow
+    const size = (prefs.quality === 2 ? 2048 : 1024) / (level ? 2 : 1)
+    sun.castShadow = this.renderer.shadowMap.enabled = prefs.quality > 0 && level < 2
+    if (shadow.mapSize.x !== size || !sun.castShadow) {
+      shadow.dispose()
+      shadow.map = null
+      shadow.mapSize.setScalar(size)
+    }
+    group.traverse(mesh => {
+      if (mesh instanceof T.InstancedMesh && mesh.userData.detailCounts)
+        mesh.count = mesh.userData.detailCounts[level]
+    })
   }
   build(course: Course, race?: Race) {
     this.field.forEach((m) => dispose(m.group))
@@ -91,11 +117,12 @@ export class Renderer {
       this.reflection.previous = undefined
       dispose(this.land.group)
     }
-    this.renderer.shadowMap.enabled = prefs.quality > 0
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false
     this.probeKey = ''
     this.land = new Landscape(course, prefs.quality)
+    this.budget = new FrameBudget()
+    this.detail()
     this.scene.add(this.land.group)
     this.car()
     if (!race) return

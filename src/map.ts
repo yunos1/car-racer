@@ -25,7 +25,13 @@ export const swatch = (id: number) =>
         '#507cff',
       ][id]
     : surfaces[id].color
-export function route(canvas: HTMLCanvasElement, road: Course, race?: Race, previewMode = 0) {
+export function route(
+  canvas: HTMLCanvasElement,
+  road: Course,
+  race?: Race,
+  previewMode = 0,
+  replay?: { x: number; z: number; h: number },
+) {
   const c = canvas.getContext('2d')!,
     w = canvas.width,
     h = canvas.height
@@ -134,8 +140,9 @@ export function route(canvas: HTMLCanvasElement, road: Course, race?: Race, prev
     }
     c.restore()
   }
-  if (!race) return
-  for (const [i, rival] of race.rivals.entries())
+  const pose = race?.v.pose ?? replay
+  if (!pose) return
+  if (race) for (const [i, rival] of race.rivals.entries())
     dot(
       rival.s,
       race.mode === MODE_ESCAPE || (race.mode === MODE_KING && i === race.target)
@@ -144,10 +151,9 @@ export function route(canvas: HTMLCanvasElement, road: Course, race?: Race, prev
       7,
       rival.d,
     )
-  const v = race.v
   c.save()
-  c.translate(X(v.pose.x), Z(v.pose.z))
-  c.rotate(v.pose.h)
+  c.translate(X(pose.x), Z(pose.z))
+  c.rotate(pose.h)
   c.beginPath()
   c.moveTo(0, -18)
   c.lineTo(12, 13)
@@ -160,11 +166,11 @@ export function route(canvas: HTMLCanvasElement, road: Course, race?: Race, prev
   c.fill()
   c.stroke()
   c.restore()
-  if (race.mode === MODE_KING) {
+  if (race?.mode === MODE_KING) {
     c.beginPath()
     c.arc(
-      X(race.target < 0 ? v.pose.x : race.rivals[race.target].pose.x),
-      Z(race.target < 0 ? v.pose.z : race.rivals[race.target].pose.z),
+      X(race.target < 0 ? pose.x : race.rivals[race.target].pose.x),
+      Z(race.target < 0 ? pose.z : race.rivals[race.target].pose.z),
       14,
       0,
       Math.PI * 2,

@@ -1,11 +1,11 @@
 import { MODE_KING, MODE_KNOCKOUT, maps } from './data'
 import { save } from './save'
 import type { Race } from './race'
+import { validSeason, type Standing } from './profile'
 
 export const calendar = [2, 1, MODE_KNOCKOUT, 3, MODE_KING]
 export const entrants = ['你', '逐浪', '岚峰', '流火']
 export const points = [10, 6, 4, 2]
-import { validSeason, type Standing } from './profile'
 export { validSeason, type Standing, type Season } from './profile'
 
 export function restoreSeason() {

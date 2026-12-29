@@ -2,7 +2,7 @@ import {
   cars, maps, defaultTune, settings, defaults, hours, views, raceModes, weather,
   type Action, type Tune, type Settings,
 } from './data'
-import { eventVersion, isSeed, type Result, type Recording, type Change } from './schedule'
+import { eventNames, eventVersion, isSeed, type Result, type Recording, type Change } from './schedule'
 import { compounds } from './tires'
 
 export type Standing = { order: number[]; dnf: boolean }
@@ -177,13 +177,19 @@ export function validRecording(value: unknown, key: string, best?: Result): valu
   if (!best || !object(value) || value.key !== key || value.eventVersion !== eventVersion ||
       !isSeed(value.seed) || value.seed !== best.seed || value.time !== best.time ||
       !integer(value.car, 0, cars.length - 1) || cars[value.car].name !== best.name) return false
-  const { frames, events, sectors } = value
+  const { frames, events, sectors, eventTimes, clip } = value
+  if (eventTimes !== undefined && (!Array.isArray(eventTimes) || !Array.isArray(events) ||
+      eventTimes.length !== events.length || !eventTimes.every(e =>
+        object(e) && finite(e.start) && finite(e.end) && e.start >= 0 && e.end >= e.start &&
+        e.end <= best.time))) return false
+  if (clip !== undefined && (!Array.isArray(clip) || clip.length !== 2 || !Array.isArray(frames) ||
+      !integer(clip[0], 0, frames.length - 2) || !integer(clip[1], clip[0] + 1, frames.length - 1))) return false
   return Array.isArray(frames) && frames.length >= 2 && frames.length <= 18000 &&
     frames.every(f => Array.isArray(f) && f.length === 6 && f.every(n => integer(n, -1e7, 1e7))) &&
     Array.isArray(sectors) && sectors.length <= 3 &&
     sectors.every((s, i) => finite(s) && s >= 0 && s <= best.time && (!i || s >= sectors[i-1])) &&
     Array.isArray(events) && events.length > 0 && events.length <= 3 &&
-    events.every(e => object(e) && typeof e.id === 'string' && /^[a-z]{1,16}$/.test(e.id) &&
+    events.every(e => object(e) && typeof e.id === 'string' && Object.hasOwn(eventNames, e.id) &&
       finite(e.start) && finite(e.end) && e.end >= e.start && finite(e.side) &&
       Array.isArray(e.patches) && e.patches.length <= 2 &&
       e.patches.every(p => object(p) && p.type === e.id && [p.s,p.d,p.half,p.radius].every(finite))) &&

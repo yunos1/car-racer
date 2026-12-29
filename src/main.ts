@@ -28,6 +28,7 @@ import {
   MODE_FREE,
   type Action,
 } from './data'
+import { folder } from './sync'
 import { reservedKey } from './profile'
 import { Sound } from './audio'
 import { ui, home } from './ui'
@@ -63,6 +64,7 @@ let garageTab = 0,
   lesson = 0,
   waiting: Action | undefined
 let pitFromPause = false
+let lastCue = -Infinity
 let previous = 'home',
   fromGarage = 'home',
   drag = false,
@@ -158,6 +160,7 @@ function show(name: string) {
       race = new Race(0, race?.seed, stage)
     }
     acc = 0
+    lastCue = -Infinity
     stamp = -100
     last = -1
     display.build(race.road, race)
@@ -182,6 +185,35 @@ function mapChange(id: number) {
   normalize()
   display.car()
   show(screen)
+}
+function refreshProfile() {
+  restoreSeason()
+  compare = save.car === 0 ? 1 : 0
+  display.build(new Course())
+  apply()
+  show('settings')
+}
+async function syncFolder(action: string) {
+  ui.inert = true
+  let message = ''
+  try {
+    if (action === 'folderChoose') message = await folder.choose()
+    else if (action === 'folderPush') message = await folder.push()
+    else if (action === 'folderPull') {
+      message = await folder.pull()
+      refreshProfile()
+    } else {
+      folder.disconnect()
+      message = '同步文件夹已断开。'
+    }
+  } catch (error) {
+    message = error instanceof DOMException && error.name === 'AbortError'
+      ? '已取消。' : '无法读写同步文件夹，请检查权限和可用空间。'
+  } finally {
+    ui.inert = false
+  }
+  M.settings(settingsTab)
+  ui.querySelector('.profile-status')!.textContent = message
 }
 function action(id: string) {
   if (id === 'seasonStart') {
@@ -219,6 +251,9 @@ function action(id: string) {
     a.download = '驭境巡航-' + Date.now() + '.png'
     a.href = display.canvas.toDataURL('image/png')
     a.click()
+  } else if (id.startsWith('folder') && screen === 'settings' && !race && settingsTab === 4) {
+    void syncFolder(id)
+    return
   } else if (id === 'exportSave') {
     const a = document.createElement('a')
     a.download = '驭境巡航-存档-' + new Date().toISOString().slice(0, 10) + '.json'
@@ -235,14 +270,7 @@ function action(id: string) {
       const data = await file.text().catch(() => undefined)
       if (screen !== 'settings' || race) return
       const ok = importProfile(data)
-      if (ok) {
-        restoreSeason()
-        compare = save.car === 0 ? 1 : 0
-        display.resize()
-        display.build(new Course())
-        apply()
-        show('settings')
-      }
+      if (ok) refreshProfile()
       const status = ui.querySelector<HTMLElement>('.profile-status')
       if (status) status.textContent = ok ? '存档已导入并校验' : '导入失败，请检查格式和存储空间。当前进度已保留'
     }
@@ -330,8 +358,7 @@ ui.oninput = (e) => {
       display.car()
       show('settings')
     }
-    if (id === 'p.quality') {
-      display.resize()
+    if (id === 'p.quality' || id === 'p.adaptive') {
       // Recreate visual resources only. Keep the live road, events and physics.
       display.build(race?.road ?? new Course(), race)
     }
@@ -346,7 +373,7 @@ ui.oninput = (e) => {
   commit()
 }
 function press(a: Action) {
-  if (starting) return
+  if (ui.inert) return
   if (screen === 'race' && race) {
     if (a === 'pause') show('pause')
     if (a === 'cam') {
@@ -397,7 +424,7 @@ function press(a: Action) {
 window.addEventListener(
   'keydown',
   (e) => {
-    if (starting || e.metaKey || e.ctrlKey || e.altKey || reservedKey(e.code)) return
+    if (ui.inert || e.metaKey || e.ctrlKey || e.altKey || reservedKey(e.code)) return
     sound.start()
     if (waiting) {
       e.preventDefault()
@@ -497,10 +524,15 @@ function frame(ms: number) {
   const controls = input.read()
 
   if (race && screen === 'race') {
+    if (race.countdown <= 0 && !document.hidden) display.adapt(delta)
     acc += delta
     while (acc + 1e-10 >= dt) {
       race.tick(controls)
       acc = Math.max(0, acc - dt)
+    }
+    if (race.events.announcedAt > lastCue) {
+      lastCue = race.events.announcedAt
+      if (prefs.cues && !prefs.mute) sound.tap(740, 0.19, 0.15)
     }
     if (ms - stamp > 47) {
       updateHud(race, tele)

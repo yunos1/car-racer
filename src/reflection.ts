@@ -10,6 +10,7 @@ export class LakeReflection {
   last = new T.Vector3(Infinity, 0, 0)
   direction = new T.Vector3()
   frames = 0
+  detail = 0
   previous?: Landscape
   update(
     renderer: T.WebGLRenderer,
@@ -20,7 +21,7 @@ export class LakeReflection {
   ) {
     const uniform = land.sea.material.uniforms
     uniform.reflected.value = 0
-    if (!land.quality || camera.position.y < 0.22 || tunnel) {
+    if (this.detail === 2 || !land.quality || camera.position.y < 0.22 || tunnel) {
       this.previous = undefined
       return
     }
@@ -30,7 +31,7 @@ export class LakeReflection {
       cached = mirror.projectionMatrix.elements
     if (
       this.previous !== land ||
-      ++this.frames >= 4 ||
+      ++this.frames >= (this.detail ? 7 : 4) ||
       cached[8] !== -source[8] ||
       cached[9] !== source[9] ||
       Math.abs(cached[0] - source[0]) > 0.035 ||

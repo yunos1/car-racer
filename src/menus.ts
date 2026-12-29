@@ -37,6 +37,8 @@ import { eventVersion, legacyKey, seedLabel } from './schedule'
 import { Forecast } from './weather'
 import { gridCompound } from './strategy'
 import { compounds, isCompound, PIT_SECONDS } from './tires'
+import { folder, folderSupported } from './sync'
+import { attachReplay } from './replay'
 import { ring, outlook, tireSummary } from './strategyUI'
 import { icon } from './icons'
 import { route, swatch, profile } from './map'
@@ -252,17 +254,21 @@ export function settings(page: number, waiting?: Action, paused = false) {
   const p = prefs
   const pages = [
     choose('画质', 'p.quality', ['低', '中', '高'], p.quality) +
+      toggle('低帧率时自动降低特效', 'p.adaptive', p.adaptive) +
       slider('亮度 %', 'p.brightness', p.brightness, 65, 135) +
       slider('音量 %', 'p.volume', p.volume, 0, 100) +
       slider('界面缩放 %', 'p.scale', p.scale, 80, 120) +
       slider('动态模糊', 'p.motion', p.motion, 0, 100) +
       toggle('色盲友好路面配色', 'p.colors', p.colors) +
       toggle('减少动态效果', 'p.reduce', p.reduce) +
-    toggle('静音', 'p.mute', p.mute) +
+      toggle('赛道事件提示音', 'p.cues', p.cues) +
+      toggle('赛道事件字幕', 'p.captions', p.captions) +
+      toggle('静音', 'p.mute', p.mute) +
       (!paused
         ? '<div class="profile-actions row">' +
           btn('exportSave', '导出存档') +
           btn('importSave', '导入存档') +
+          (folderSupported() ? btn('settingsTab4', '同步文件夹') : '') +
           '</div><p class="profile-status" aria-live="polite"></p>'
         : ''),
     choose('镜头', 'p.view', views, p.view) +
@@ -278,6 +284,12 @@ export function settings(page: number, waiting?: Action, paused = false) {
     `<p>${cars[save.car].name}　/　${maps[save.map].name}<br>辅助设置按车辆、地图自动保存。</p>${aids()}
   ${paused ? '' : toggle('全解锁演示 / 测试模式', 'p.demo', p.demo)}
   <p>${paused ? '返回主菜单后可切换演示模式。' : '演示模式可直接试用全部车型与部件。关闭后恢复经验解锁条件。'}</p>`,
+    `<h4>同步文件夹</h4>
+    <p>选择本机的云盘同步目录。游戏只读写 Cruise-Horizon.json，跨设备传输由云盘客户端负责。每次读写都由你发起。</p>
+    ${btn('folderChoose', folder.connected ? '重新选择文件夹' : '选择同步文件夹')}
+    ${folder.connected ? btn('folderPull', '读取到本机') + btn('folderPush', '写入同步文件') +
+      btn('folderDisconnect', '断开文件夹') : ''}
+    <p class="profile-status" role="status"></p>${btn('settingsTab0','返回视听设置')}`,
   ]
   ui.innerHTML = `<div class="modal"><section class="panel config"><div class="mapname"><h2>设置</h2>${square('back', 'close', '返回')}</div>${row(['视听', '驾驶', '改键', '辅助'], page, 'settingsTab')}<div class="stack">${pages[page]}</div></section></div>`
 }
@@ -336,14 +348,14 @@ function recordsTable(records: typeof save.board[string]) {
     `<div><b>${String(i + 1).padStart(2, '0')}</b><span>${r.name}</span>${r.medal}　${recordLabel(save.mode, r)}</div>`
   ).join('') || '<p>此排程暂无成绩，完成比赛后可查看前十名。</p>') + '</div>'
 }
-function ghostSummary() {
-  const run = save.mode === 0 ? loadGhost() : undefined
+function ghostSummary(run: ReturnType<typeof loadGhost>) {
   if (!run) return ''
   const events = run.events.map(e =>
     Math.round(e.start) + ' m · ' + (names[e.id] ?? '赛道事件')).join('　')
   const weatherLog = run.weather.map(e => clock(e.time) + ' ' + weather[e.id]).join('　')
   const tires = run.tires.map(e => clock(e.time) + ' ' + compounds[e.id].name).join('　')
   return `<details class="replay-log"><summary>最佳幽灵 · ${cars[run.car].name} · ${clock(run.time)}</summary>
+    <div class="replay-player"></div>
     <p>赛道事件　${events}</p><p>天气　${weatherLog}</p><p>用胎　${tires}</p>
     <p>分段累计　${run.sectors.map(clock).join('　')}</p></details>`
 }
@@ -368,16 +380,18 @@ export function board() {
     )
   const records = save.board[trackKey()] || []
   const legacy = save.board[legacyKey(save)]
+  const run = save.mode === 0 ? loadGhost() : undefined
   modal(
     '本地排行',
     `<div class="twocol">${select}${choose('时间', 'hour', hours, save.hour)}</div>` +
-      scheduleSelect(false) + recordsTable(records) + ghostSummary() +
+      scheduleSelect(false) + recordsTable(records) + ghostSummary(run) +
       (legacy?.length ? '<details class="replay-log"><summary>历史成绩 · 未记录排程</summary>' +
         recordsTable(legacy) + '</details>' : '') +
       btn('brief', '挑战此项目', '', 'primary') +
       btn('home', '返回主菜单'),
   )
   ui.querySelector('.panel')!.classList.add('config')
+  if (run) attachReplay(ui.querySelector('.replay-player')!, run)
 }
 export function achievementBoard() {
   const unlocked = save.achievements || {}

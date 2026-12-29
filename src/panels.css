@@ -1127,3 +1127,32 @@ nav:has([data-action='league']) button:not(.primary) {
   margin-top: 0.55rem;
   font-variant-numeric: tabular-nums;
 }
+
+.replay-player {
+  margin-top: 0.7rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+}
+.replay-player canvas {
+  width: 100%;
+  background: #091527;
+  border-radius: 0.6rem;
+}
+.replay-player input {
+  width: 100%;
+}
+.replay-player .row {
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+.replay-player button {
+  min-height: 2.1rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.84rem;
+}
+.replay-player output {
+  width: auto;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}

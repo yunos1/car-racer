@@ -30,7 +30,7 @@ export function hud() {
   ui.innerHTML = `<div id="hud"><div class="windshield"></div><div class="race-left"><div class="timing"></div><button class="strategy-hud" aria-label="天气与轮胎策略" data-action="strategy"></button></div><div class="race-events"></div><div class="center"></div>
  <div class="dash"><div class="status"></div><div class="speed"></div></div>
  <div class="navbox"><div class="navigation"></div><canvas width="342" height="294"></canvas><div class="surface"></div></div>
- <div class="flow"></div><div class="pacenote"></div><pre></pre>${square('pause', 'pause', '暂停')}<div class="notice"></div></div>`
+ <div class="flow"></div><div class="pacenote"></div><pre></pre>${square('pause', 'pause', '暂停')}<div class="notice" role="status" aria-atomic="true"></div></div>`
 }
 let lastMap = 0
 export function updateHud(r: Race, tele: boolean) {
@@ -243,7 +243,11 @@ export function updateHud(r: Race, tele: boolean) {
     pace = '方向相反　' + key(k.reset) + ' 重置'
   find('.pacenote').classList.toggle('urgent', r.rules.alert)
   html('.pacenote', pace)
-  find('.notice').textContent = r.notice
+  const caption = prefs.captions && r.time - r.events.announcedAt < 2.5
+    ? '赛道动态 · ' + r.events.announcement : ''
+  const notice = find('.notice')
+  const message = r.notice || caption
+  if (notice.textContent !== message) notice.textContent = message
   find('pre').textContent = tele
     ? `${v.car.name}   ${pit.active ? 0 : Math.round(v.kph)} km/h   ${v.gear || 'R'}   ${Math.round(v.rpm)} rpm
 油门 ${(100 * v.gas).toFixed()}%　刹车 ${(100 * v.brake).toFixed()}%　转向 ${(v.steerAngle * 57.3).toFixed(1)}°

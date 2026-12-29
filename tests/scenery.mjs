@@ -90,6 +90,25 @@ try {
       }
       return { darker, day, night, error }
     }
+    window.checkAdaptive = () => {
+      const before = [race.time, race.seed, race.progress]
+      const states = []
+      const measure = (n, dt) => {
+        for (let i = 0; i < n; i++) renderer.adapt(dt)
+        renderer.draw(0, 1.2, race, 0.9)
+        states.push({
+          shadow: renderer.land.sun.shadow.map?.width ?? 0,
+          reflection: renderer.land.sea.material.uniforms.reflected.value
+            ? renderer.reflection.target.width : 0,
+          sprouts: renderer.land.group.getObjectByName('Needles and leaf clusters').count,
+        })
+      }
+      measure(0, 0)
+      measure(100, 1 / 25)
+      measure(100, 1 / 25)
+      measure(1500, 1 / 60)
+      return { states, before, after: [race.time, race.seed, race.progress], quality: prefs.quality }
+    }
     window.sceneCase = async ({
       map = 0,
       reverse = false,
@@ -185,6 +204,7 @@ try {
         path: race.v.point.path,
         gate: renderer.land.gate.visible,
         overlaps,
+        hint: document.querySelector('.race-events').innerText,
         event:
           !incident || document.querySelector('.race-events').innerText.includes(names[incident]),
       }
@@ -202,6 +222,7 @@ try {
       result.depth.toFixed(1),
     )
     assert(result.event)
+    if (options.incident === 'pool') assert.match(result.hint, /局部积水 · 减速并保持直线/)
     assert(result.bins > 20)
     assert.equal(result.playerShadow, options.quality !== 0)
     if (options.ghost) assert.equal(result.ghostShadow, false)
@@ -211,6 +232,14 @@ try {
   }
   const snow = await run('alpine', { map: 1, fraction: 0.026, hour: 1, quality: 2 })
   assert(snow.branches > 1000 && snow.mountains > 100000 && snow.shadow && snow.reflection)
+  const adaptive = await page.evaluate(() => window.checkAdaptive())
+  console.log('adaptive passes', adaptive.states)
+  assert.deepEqual(adaptive.before, adaptive.after)
+  assert.equal(adaptive.quality, 2)
+  assert.deepEqual(adaptive.states.map(s => [s.shadow, s.reflection]),
+    [[2048,512], [1024,320], [0,0], [2048,512]])
+  assert(adaptive.states[2].sprouts < adaptive.states[0].sprouts)
+  assert.deepEqual(adaptive.states[0], adaptive.states[3])
   await run('snow-forest', { map: 1, fraction: 0.837, hour: 2, weather: 3 })
   await run('forest', { map: 3, fraction: 0.02 })
   await run('canyon', { map: 2, fraction: 0.29 })
@@ -218,7 +247,7 @@ try {
   await run('lake', { map: 4, fraction: 0.66, path: 'ridge', hour: 2 })
   const low = await run('economy', { map: 1, quality: 0 })
   assert(!low.shadow && !low.reflection && low.mountains < snow.mountains)
-  await run('sunlight', { map: 4, fraction: 0.015, hour: 2, ghost: true })
+  await run('sunlight', { mode: 4, map: 4, fraction: 0.015, hour: 2, ghost: true })
   const lighting = await page.evaluate(() => window.checkLighting())
   console.log('vehicle shadow and reflection change', lighting)
   assert(lighting.darker > 100)

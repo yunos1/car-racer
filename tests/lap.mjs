@@ -29,7 +29,16 @@ try {
       const click = (id) => document.querySelector('[data-action="' + id + '"]').click()
       frame(performance.now())
       click('brief')
+      const picker = () => document.querySelector('[data-id="eventSeed"]')
+      const seed = Number(picker().value)
+      Date.now = () => seed + 101
       click('race')
+      click('pause')
+      const plan = document.querySelector('.summary').innerText
+      click('race')
+      click('pause')
+      if (document.querySelector('.summary').innerText !== plan) throw Error('Changed restart schedule')
+      click('resume')
       const press = (code) => {
         for (const type of ['keydown', 'keyup'])
           window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }))
@@ -77,13 +86,49 @@ try {
       click('home')
       click('board')
       const board = document.querySelector('#ui').innerText
+      const details = document.querySelector('.replay-log')
+      const log = details?.textContent
+      details.open = true
+      const edit = name => details.querySelector('[data-edit="' + name + '"]').click()
+      const seek = details.querySelector('input')
+      const scrub = index => {
+        seek.value = String(index)
+        seek.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      const event = details.querySelector('button[data-jump]')
+      event.click()
+      if (!details.querySelector('output').textContent.includes(event.textContent))
+        throw Error('Event jump missed its caption')
+      scrub(20)
+      edit('start')
+      scrub(80)
+      edit('end')
+      edit('play')
+      frame(performance.now() + 500)
+      if (Number(seek.value) <= 20 || Number(seek.value) >= 80) throw Error('Clip playback failed')
+      edit('play')
+      edit('save')
+      click('home')
+      click('board')
+      if (document.querySelector('.replay-player input').value !== '20') throw Error('Clip not saved')
       click('brief')
+      const choose = value => {
+        const menu = picker()
+        menu.value = String(value)
+        menu.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      choose(-1)
+      const isolated = !document.querySelector('#ui').innerText.includes('幽灵已载入') &&
+        Number(picker().value) !== seed
+      choose(seed)
       const ghost = document.querySelector('#ui').innerText.includes('幽灵已载入')
       click('race')
       for (let i = 0; i < 45; i++) frame(performance.now() + 100 * i)
       return {
         verdict,
         board,
+        log,
+        isolated,
         ghost,
         routes: [...routes],
         events: [...events],
@@ -95,7 +140,7 @@ try {
     },
     { inputs, change },
   )
-  console.log(result, errors)
+  console.log(result.verdict, result.routes, result.ghost, result.isolated, errors)
   assert.match(result.verdict, /个人最佳/)
   assert.match(result.board, /Aster S1/)
   if (change) {
@@ -104,7 +149,10 @@ try {
     assert.equal(result.stopped, 30)
     assert(result.weather.includes('小雨') && result.weather.includes('雨后湿地'))
   }
-  assert(result.ghost)
+  assert(result.ghost && result.isolated)
+  assert.match(result.log, /天气.*小雨/)
+  assert.match(result.log, /分段累计/)
+  if (change) assert.match(result.log, /半雨胎/)
   assert(result.depth >= 6)
   assert.deepEqual(new Set(result.items), new Set(['加速带', '弹跳台']))
   if (branches) {
@@ -116,6 +164,14 @@ try {
   await page.reload()
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('cruise-horizon.v1')))
   assert(stored.xp >= 180)
+  const seed = branches ? branchSeed : replaySeed
+  const key = '0.0.0.0.1.1.v1.' + seed
+  assert.equal(stored.board[key][0].seed, seed)
+  const log = await page.evaluate(key => {
+    const run = JSON.parse(localStorage.getItem('cruise-horizon.v1.ghost.terrain.' + key))
+    return [run.seed, run.eventVersion, run.sectors.length, run.tires.length, run.events.length, run.clip]
+  }, key)
+  assert.deepEqual(log, [seed, 1, 3, change ? 2 : 1, branches ? 2 : 3, [20, 80]])
   console.log('One full lap · results, ghost, leaderboard and unlock persisted')
 } finally {
   await b.close()

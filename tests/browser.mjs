@@ -2,6 +2,10 @@ import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
+if (process.argv.includes('benchmark')) {
+  await import('./benchmark.mjs')
+  process.exit(0)
+}
 if (process.argv.includes('modes')) {
   await import('./modes.mjs')
   process.exit(0)

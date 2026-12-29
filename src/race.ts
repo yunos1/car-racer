@@ -22,7 +22,7 @@ import {
 import { Course, surfaces } from './course'
 import { Vehicle, dt, empty, interpolate, type Pose } from './vehicle'
 import {
-  eventVersion, freshSeed, rankedKey, schedule, type Change, type Recording,
+  conditionsKey, eventVersion, freshSeed, rankedKey, schedule, type Change, type Recording,
 } from './schedule'
 import { Director } from './events'
 import { apron, type Path } from './routes'
@@ -129,6 +129,7 @@ export class Race {
     } else {
       this.seed = (seed ?? (this.mode === MODE_FREE || this.mode === MODE_ACADEMY
         ? freshSeed() : eventSeed())) >>> 0
+      if (this.mode !== MODE_ACADEMY) save.seeds[conditionsKey(config)] = this.seed
     }
     this.key = rankedKey(config, this.seed)
     this.stageHour = config.hour
@@ -733,11 +734,6 @@ export class Race {
         medal: this.medal,
         score: challenge ? this.rules.score : undefined,
       }, this.key, this.seed)
-      if (!this.mode && this.newBest) storeGhost({
-        key: this.key, eventVersion, seed: this.seed, car: cars.indexOf(this.v.car),
-        time: this.elapsed, frames: this.record, sectors: this.sectors,
-        events: schedule(this.events.list), weather: this.weatherLog, tires: this.tireLog,
-      })
       this.xp = Math.round(
         ([265, 232, 203, 180][tier] +
           (this.rules.positionBonus ? 32 * (this.lineup.length + 1 - this.place) : 0)) *
@@ -753,6 +749,24 @@ export class Race {
     )
     this.xp += this.events.bonus
     save.xp += this.xp + this.achievementXP
-    commit()
+    // Progress takes priority if the optional ghost would exhaust the quota.
+    if (commit() && !this.mode && this.newBest) {
+      storeGhost({
+        key: this.key,
+        eventVersion,
+        seed: this.seed,
+        car: cars.indexOf(this.v.car),
+        time: this.elapsed,
+        frames: this.record,
+        sectors: this.sectors,
+        events: schedule(this.events.list),
+        eventTimes: this.events.list.map(e => ({
+          start: e.phase === 'waiting' ? this.time : e.since,
+          end: e.finishedAt ?? this.time,
+        })),
+        weather: this.weatherLog,
+        tires: this.tireLog,
+      })
+    }
   }
 }

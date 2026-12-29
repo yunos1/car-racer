@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 for (const name of [
+  'performance',
   'input',
   'profiles',
   'fairness',

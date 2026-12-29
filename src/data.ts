@@ -394,6 +394,9 @@ export const defaults = {
 }
 export const settings = {
   quality: 1,
+  adaptive: true,
+  cues: false,
+  captions: true,
   volume: 45,
   brightness: 100,
   cockpit: 65,

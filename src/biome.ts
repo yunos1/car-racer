@@ -516,7 +516,16 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
           )
         }
     }
-  for (let k = 0; k < (quality ? 3800 : 1300); k++) {
+  // Instances are appended in complete trees. Remember boundaries shared
+  // by stems and crowns, retaining all roadside trees at every detail level.
+  const foliage = [stem, sprays, tufts]
+  const mark = (level: number) => {
+    for (const mesh of foliage) (mesh.userData.detailCounts ??= [])[level] = mesh.count
+  }
+  const distant = quality ? 3800 : 1300
+  for (let k = 0; k < distant; k++) {
+    if (k === 0) mark(2)
+    if (k === Math.floor(distant / 3)) mark(1)
     const x = 165 + rand() * 900 - 450,
       z = rand() * 910 - 455
     const { y, gap, up } = ground(x, z)
@@ -559,4 +568,5 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
       )
     }
   }
+  mark(0)
 }
