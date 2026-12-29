@@ -5,7 +5,7 @@ import { save } from '../src/save'
 import { dt } from '../src/vehicle'
 
 // Compare the same three drivers on the same surfaces. Isolate target pace
-// from random caps, player collisions, weather transitions and pit timing.
+// from random caps, player collisions, and weather transitions.
 for (const [map, course] of maps.entries()) {
   for (const reverse of [false, true]) {
     const distributions = []

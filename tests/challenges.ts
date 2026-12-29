@@ -234,7 +234,6 @@ export async function simulate(modes: number[]) {
     for (let map = 0; map < 5; map++)
       for (const reverse of [false, true]) {
         const r = race(mode, map, reverse)
-        r.v.tune = { ...r.v.tune, tire: [0, 2, 3, 4, 0][map] }
         for (let frame = 0; frame < 120 * 480 && !r.end; frame++) {
           const input = pilot(r.v, 24)
           if (r.rules.powers) r.rules.powers.use()

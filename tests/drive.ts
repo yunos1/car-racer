@@ -9,7 +9,6 @@ for (let i = 0; i < 600; i++) car.step(empty)
 assert.equal(car.speed, 0)
 const metrics: { distance: number; max: number; yaw: number }[] = []
 for (const s of [0, 1, 2, 3, 4, 5, 6, 7]) {
-  car.tires.fit(1)
   car.lockedSurface = s
   car.reset(0, 0, 22.22)
   let distance = 0,
@@ -19,7 +18,6 @@ for (const s of [0, 1, 2, 3, 4, 5, 6, 7]) {
     distance += car.speed * dt
     max = Math.max(max, Math.abs(car.wheels[0].vel))
   }
-  car.tires.fit(1)
   car.reset(0, 0, 22.22)
   for (let i = 0; i < 120; i++) car.step({ ...empty, steer: 0.85 })
   metrics.push({ distance, max, yaw: car.yaw })
@@ -49,7 +47,7 @@ for (const c of cars) {
 for (const [id, m] of maps.entries())
   for (const reverse of [false, true]) {
     const track = new Course(id, reverse),
-      v = new Vehicle(track, cars[1], { ...defaultTune(cars[1]), tire: [0, 2, 3, 4, 0][id] })
+      v = new Vehicle(track, cars[1], defaultTune(cars[1]))
     let sum = 0,
       hits = 0,
       worst = 0,

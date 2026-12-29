@@ -12,7 +12,11 @@ page.on('request', (req) => {
 const shot = async (label) => page.screenshot({ path: screenshotPath('17-' + label), quality: 90 })
 const ui = () => page.locator('#ui').innerText()
 const button = (id) => page.locator('[data-action="' + id + '"]')
-const click = (id) => button(id).evaluate((el) => el.click())
+const click = async (id) => {
+  await button(id).evaluate(el => el.click())
+  if (id === 'seasonStart' || id === 'race')
+    await page.waitForFunction(() => !!document.querySelector('.speed'), null, { polling: 20 })
+}
 const select = (id, value) =>
   page.locator('[data-id="' + id + '"]').evaluate((el, v) => {
     el.value = String(v)
@@ -42,9 +46,9 @@ const overlap = async () =>
       ['.top', '.brand'],
       ['nav', 'footer'],
       ['.timing', '.pacenote'],
-      ['.strategy-hud', '.navigation'],
-      ['.strategy-hud', '.navbox'],
-      ['.strategy-hud', '.pacenote'],
+      ['.weather-hud', '.navigation'],
+      ['.weather-hud', '.navbox'],
+      ['.weather-hud', '.pacenote'],
       ['.navbox', '.flow'],
       ['.flow', '.dash'],
     ].filter(([a, b]) => {
@@ -122,31 +126,27 @@ try {
   await click('brief')
   await select('mode', 2)
   await select('weather', 6)
-  await select('compound', 2)
-  assert.equal((await stored()).compound, 2)
+  assert.equal(await page.locator('[data-id=compound],[data-id="t.tire"]').count(), 0)
+  assert(!('compound' in await stored()))
   assert.equal(await page.locator('.outlook > div').count(), 4)
   assert.match(await ui(), /暴雨/)
+  assert.equal(await page.locator('[data-id="p.view"] option').count(), 5)
+  await select('p.view', 4)
+  assert.equal((await stored()).prefs.view, 4)
   await shot('forecast')
   await click('race')
   await advance(14)
-  assert.match(await ui(), /硬胎/)
+  assert.match(await ui(), /高位跟随/)
+  assert.doesNotMatch(await ui(), /换胎|胎纹|磨损|硬胎/)
   const before = await page.locator('.timing').innerText()
   await page.keyboard.press('f')
-  await advance(10)
-  assert.equal(await page.locator('.tires-list button').count(), 5)
-  assert.match(await ui(), /预计下段湿度/)
-  await shot('pit')
   await page.keyboard.press('5')
-  assert.equal(await page.locator('.timing').innerText(), before)
-  assert.match(await ui(), /→ 全雨胎/)
-  await click('strategy')
-  await click('cancelPit')
-  assert.doesNotMatch(await ui(), /→ 全雨胎/)
+  await advance(2)
+  assert.notEqual(await page.locator('.timing').innerText(), before)
+  assert.equal(await page.locator('.modal').count(), 0)
   await page.keyboard.press('Escape')
-  await click('strategy')
-  await click('fit3')
+  assert.equal(await button('strategy').count(), 0)
   await click('resume')
-  assert.match(await ui(), /→ 半雨胎/)
   await page.evaluate(() => {
     window.buttons = Array.from({ length: 16 }, () => ({ value: 0 }))
     window.connected = true
@@ -161,11 +161,7 @@ try {
     }
   }
   await pad(11)
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'fit3')
-  await pad(4)
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'fit2')
-  await pad(11)
-  assert.match(await ui(), /→ 硬胎/)
+  assert.equal(await page.locator('.modal').count(), 0)
   await page.evaluate(() => { window.buttons[9].value = 1 })
   await advance(2)
   assert(await button('resume').count())
@@ -198,8 +194,8 @@ try {
   await click('home')
   await click('brief')
   await select('weather', 0)
-  await select('compound', -1)
-  console.log('Forecast, pause, keyboard, cancellation, simulated gamepad and compound UI OK')
+  await select('p.view', 2)
+  console.log('Forecast, uninterrupted driving, pause and simulated gamepad OK')
   const modes = await page
     .locator('[data-id="mode"] option')
     .evaluateAll((options) => options.map((e) => [Number(e.value), e.textContent]))

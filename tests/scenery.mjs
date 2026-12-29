@@ -172,7 +172,7 @@ try {
         count++
       }
       const visible = Array.from(
-        document.querySelectorAll('.race-events,.navigation,.timing,.strategy-hud,.navbox,.flow,.dash,.pacenote'),
+        document.querySelectorAll('.race-events,.navigation,.timing,.weather-hud,.navbox,.flow,.dash,.pacenote'),
       )
         .map((el) => [el.className, el.getBoundingClientRect()])
         .filter(([, b]) => b.width * b.height)
@@ -263,6 +263,11 @@ try {
   await run('ice-lake', { map: 1, fraction: 0.488, view: 0 })
   await run('ridge', { map: 3, fraction: 0.715, path: 'ridge' })
   await run('coast-crest', { fraction: 0.533 })
+  await run('near-chase', { map: 0, view: 2, fraction: 0.031 })
+  await run('high-chase', { map: 1, view: 4, fraction: 0.045 })
+  await run('far-chase', { map: 0, view: 3, fraction: 0.102 })
+  await run('cabin-stable', { map: 0, view: 0, fraction: 0.031 })
+  await run('hood-stable', { map: 0, view: 1, fraction: 0.031 })
   await run('salt', { map: 4, reverse: true, fraction: 0.284, hour: 3 })
   const lit = await run('tunnel', { fraction: 0.422 })
   const dark = await run('outage', { fraction: 0.422, incident: 'outage' })

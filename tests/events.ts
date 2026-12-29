@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { Race, ghostFrame } from '../src/race'
-import { save, prefs, tune, loadGhost, trackKey } from '../src/save'
+import { save, prefs, loadGhost, trackKey } from '../src/save'
 import { pilot } from './pilot'
 import { empty } from '../src/vehicle'
 import { maps, MODE_ACADEMY, MODE_KING } from '../src/data'
@@ -21,7 +21,6 @@ for (const mode of [0, 1, 2, 3, 4, MODE_KING, MODE_ACADEMY]) {
       car: mode === MODE_ACADEMY ? 0 : 1,
       weather: mode === MODE_ACADEMY ? 0 : maps[map].weathers[0],
     })
-    tune().tire = [0, 2, 3, 4, 0][map]
     const race = new Race(id, 212131 + mode * 137 + id * 2201),
       v = race.v
     let flow = false,

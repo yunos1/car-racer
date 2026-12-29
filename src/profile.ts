@@ -3,7 +3,6 @@ import {
   type Action, type Tune, type Settings,
 } from './data'
 import { eventNames, eventVersion, isSeed, type Result, type Recording, type Change } from './schedule'
-import { compounds } from './tires'
 
 export type Standing = { order: number[]; dnf: boolean }
 export type Season = { level: number; results: Standing[]; seeds?: (number | null)[] }
@@ -49,7 +48,7 @@ function preferences(raw: unknown): Settings {
   }
   const ranges = {
     quality: [0, 2], view: [0, views.length - 1], volume: [0, 100], brightness: [65, 135],
-    cockpit: [55, 75], chase: [55, 85], shake: [0, 100], motion: [0, 100],
+    cockpit: [55, 75], chase: [55, 85], motion: [0, 100],
     sensitivity: [50, 155], scale: [80, 120],
   }
   for (const id of Object.keys(ranges) as (keyof typeof ranges)[]) {
@@ -57,7 +56,7 @@ function preferences(raw: unknown): Settings {
     p[id] = range(source[id], min, max, settings[id])
   }
   // Keep existing assignments first. In particular, old profiles may use B
-  // or F for something else before the item and strategy actions existed.
+  // or F for a custom action.
   const keys = object(source.keys) ? source.keys : {}
   const occupied = new Set<string>()
   const missing: Action[] = []
@@ -82,7 +81,7 @@ function preferences(raw: unknown): Settings {
 function configs(raw: unknown) {
   const result: Record<string, Tune> = {}
   const bounds = {
-    tire: [0, 4], height: [-5, 9], spring: [0, 100], damping: [0, 100], brake: [46, 76],
+    height: [-5, 9], spring: [0, 100], damping: [0, 100], brake: [46, 76],
     ratio: [83, 121], aero: [0, 100], abs: [0, 2], tcs: [0, 2], esc: [0, 2],
     paint: [0, 8], sticker: [0, 2], rim: [0, 2], light: [0, 2],
   }
@@ -154,8 +153,6 @@ export function decodeProfile(raw: Record<string, unknown>) {
     hour: range(raw.hour, 0, hours.length - 1, maps[map].hour),
     weather: typeof raw.weather === 'number' && maps[map].weathers.includes(raw.weather)
       ? raw.weather : maps[map].weathers[0],
-    compound: range(raw.compound, -1, compounds.length - 1, -1),
-    leagueCompound: range(raw.leagueCompound, -1, compounds.length - 1, -1),
     level: range(raw.level, 0, 2, 1), lessons: range(raw.lessons, 0, 7, 0),
     configs: configs(raw.configs), board: leaderboard(raw.board), achievements,
     nemesisWins: amount(raw.nemesisWins),
@@ -194,6 +191,8 @@ export function validRecording(value: unknown, key: string, best?: Result): valu
       finite(e.start) && finite(e.end) && e.end >= e.start && finite(e.side) &&
       Array.isArray(e.patches) && e.patches.length <= 2 &&
       e.patches.every(p => object(p) && p.type === e.id && [p.s,p.d,p.half,p.radius].every(finite))) &&
-    timeline(value.weather, weather.length, best.time) && timeline(value.tires, compounds.length, best.time)
+    timeline(value.weather, weather.length, best.time) &&
+    // Historical recordings still carry their old five-choice timeline.
+    (value.eventVersion < 3 ? timeline(value.tires, 5, best.time) : !('tires' in value))
 }
 

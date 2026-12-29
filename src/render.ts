@@ -5,10 +5,11 @@ import * as T from 'three'
 import { dispose, environment, box, lit } from './art'
 import { Rig } from './camera'
 import { Course } from './course'
-import { Landscape } from './landscape'
+import type { Landscape } from './landscape'
+import { Venues } from './venues'
 import { Model } from './model'
 import { save, prefs, tune } from './save'
-import { Effects, Interior } from './effects'
+import { Effects, Interior, Particles } from './effects'
 import type { Race } from './race'
 import { cars, defaultTune, MODE_ACADEMY, MODE_ESCAPE, type Tune } from './data'
 import { interpolate } from './motion'
@@ -26,6 +27,10 @@ export class Renderer {
   private budget = new FrameBudget()
   private software = false
   private compact = false
+  private venues = new Venues(land => this.preload(land))
+  private staging = new T.WebGLRenderTarget(2, 2)
+  private particles?: Particles
+  private warmed = false
   private modelKey = ''
   private lastShadow = 0
   dirty = true
@@ -120,6 +125,72 @@ export class Renderer {
         mesh.count = mesh.userData.detailCounts[level]
     })
   }
+  private *preload(land: Landscape) {
+    // Canvas uploads, mipmaps and frustum bounds can stall the entire first
+    // frame if all of them are left until the lights go green.
+    const textures = new Set<T.Texture>([land.sea.material.uniforms.depthAtlas.value])
+    const meshes: T.Mesh[] = []
+    land.group.traverse(o => {
+      if (!(o instanceof T.Mesh)) return
+      meshes.push(o)
+      for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (material.map) textures.add(material.map)
+        if (material.emissiveMap) textures.add(material.emissiveMap)
+      }
+    })
+    for (const tex of textures) {
+      this.renderer.initTexture(tex)
+      yield
+    }
+    for (const mesh of meshes) {
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+      if (mesh instanceof T.InstancedMesh) mesh.computeBoundingSphere()
+      yield
+    }
+    // Upload vertex buffers without drawing the scene. Three visits mesh
+    // buffers before filtering invisible materials. A full offscreen render
+    // here would compile another set of shaders and stall menu navigation.
+    if (!land.compact) {
+      const materials = new Set<T.Material>()
+      for (const { material } of meshes)
+        for (const m of Array.isArray(material) ? material : [material])
+          if (m.visible) materials.add(m)
+      const previous = this.renderer.getRenderTarget()
+      try {
+        for (const m of materials) m.visible = false
+        this.renderer.setRenderTarget(this.staging)
+        this.renderer.render(land.group, this.rig.cam)
+      } finally {
+        for (const m of materials) m.visible = true
+        this.renderer.setRenderTarget(previous)
+      }
+    }
+    this.renderer.getContext().flush()
+  }
+  preview(course?: Course) {
+    if (!course) this.venues.cancel()
+    else {
+      this.venues.preview(course, this.compact ? 0 : prefs.quality, this.compact)
+      if (!this.warmed) {
+        // Submit the race-only shaders in the menu and retain the materials.
+        this.renderer.compile(this.particlePool().group, this.rig.cam, this.scene)
+        this.renderer.getContext().flush()
+        this.warmed = true
+      }
+    }
+  }
+  private particlePool() {
+    const low = prefs.quality === 0
+    if (this.particles && this.particles.low !== low) {
+      dispose(this.particles.group)
+      this.particles = undefined
+      this.warmed = false
+    }
+    return this.particles ??= new Particles(low)
+  }
+  waitForTrack(start: () => void) {
+    return this.venues.wait(start)
+  }
   build(course: Course, race?: Race) {
     this.field.forEach((m) => dispose(m.group))
     this.field = []
@@ -128,34 +199,29 @@ export class Renderer {
       this.ghost = undefined
     }
     if (this.effects) {
+      this.particles?.group.removeFromParent()
       dispose(this.effects.group)
       this.effects = undefined
     }
     this.compact = this.software && prefs.adaptive
+    document.body.classList.toggle('software', this.compact)
     const quality = this.compact ? 0 : prefs.quality
-    const previous = this.land?.road
-    const reuse = previous && this.land.quality === quality && this.land.compact === this.compact &&
-      previous.id === course.id &&
-      previous.reverse === course.reverse && previous.fork === course.fork
-    if (this.land && !reuse) {
-      this.land.sun.shadow.dispose()
-      this.land.sea.material.uniforms.depthAtlas.value?.dispose()
-      this.reflection.previous = undefined
-      dispose(this.land.group)
-    }
+    const next = this.venues.take(course, quality, this.compact)
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false
-    if (reuse) this.land.attach(course)
-    else {
+    if (this.land !== next) {
+      if (this.land?.quality !== next.quality) this.warmed = false
+      this.land?.group.removeFromParent()
+      this.reflection.previous = undefined
       this.probeKey = ''
-      this.land = new Landscape(course, quality, this.compact)
-      this.scene.add(this.land.group)
+      this.land = next
+      this.scene.add(next.group)
     }
     if (!prefs.adaptive) this.budget = new FrameBudget()
     this.detail()
     this.car(race?.v.car, race?.v.tune)
     if (!race) return
-    this.effects = new Effects(race)
+    this.effects = new Effects(race, this.particlePool())
     this.scene.add(this.effects.group)
     for (const rival of race.lineup) {
       const c = cars[rival.car]
@@ -196,7 +262,7 @@ export class Renderer {
     }
   }
   car(car = cars[save.car], setup: Tune = tune()) {
-    const key = [car.name, setup.paint, setup.rim, setup.sticker, setup.light, setup.tire,
+    const key = [car.name, setup.paint, setup.rim, setup.sticker, setup.light,
       prefs.quality, this.compact].join('/')
     this.dirty = true
     if (this.modelKey === key) return
@@ -220,16 +286,12 @@ export class Renderer {
     m.wheels.forEach((w) => (w.visible = view > 1))
     if (v) {
       const pose = interpolate(v.prev, v.pose, f)
-      m.place(pose, v)
       rig.follow(v, pose, dt, photo)
+      m.place(view < 2 ? rig.cabin : pose, v)
     } else {
       const y = land.road.at(0).y + 0.011
       m.place({ x: 0, z: 0, h: 0, y, pitch: 0, roll: 0 })
-      rig.showcase(
-        y,
-        garage,
-        garage ? this.rotation : prefs.reduce ? 0 : Math.sin(time * 0.134) * 0.031,
-      )
+      rig.showcase(y, garage, garage ? this.rotation : 0)
     }
     const tunnel = !!v && v.road.inTunnel(v.point.s, v.point.path)
     land.light(
@@ -252,7 +314,7 @@ export class Renderer {
     if (race) {
       this.field.forEach((m, i) => {
         const ai = race.lineup[i]
-        if (!race.rivals.includes(ai) || ai.pit.active) {
+        if (!race.rivals.includes(ai)) {
           m.group.visible = false
           return
         }
@@ -275,7 +337,7 @@ export class Renderer {
       this.effects?.update(dt, cam)
       if (view === 0) {
         this.interior ??= new Interior(m)
-        this.interior.render(this.renderer, scene, race, dt)
+        this.interior.render(this.renderer, scene, race, rig.cabin, dt)
       }
     }
     if (
@@ -288,7 +350,7 @@ export class Renderer {
         v.road.dusk > 0.55 ||
         (race?.hour === 3 && race?.mode !== MODE_ACADEMY))
     ) {
-      const p = v.pose
+      const p = view < 2 ? rig.cabin : v.pose
       this.beams.intensity = tunnel && v.road.blackout ? 470 : v.depth > 0.15 ? 97 : 59
       this.beams.color.set([0xf5fcff, 0xffde8d, 0x95edff][v.tune.light])
       this.beams.position.set(

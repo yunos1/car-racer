@@ -1,8 +1,9 @@
 import * as T from 'three'
-import { add, batch, box, canvasTex, cyl, lit, mat, tau, tileScenery, V } from './art'
+import { add, batch, batchSteps, box, canvasTex, sharedTexture, cyl, lit, mat, tau, tileScenery, V } from './art'
 import { Course } from './course'
 import { clamp, rng } from './data'
 import { rockGeometry } from './biome'
+import type { HeightField } from './heightfield'
 import { buildRoad } from './roadMesh'
 import { terrain, waterSurface } from './water'
 
@@ -54,7 +55,7 @@ export function skyDome(compact = false) {
     }),
   )
 }
-function roadTexture() {
+const roadTexture = sharedTexture(() => {
   return canvasTex(512, 512, (c) => {
     const random = rng(563)
     const img = c.createImageData(512, 512)
@@ -76,7 +77,25 @@ function roadTexture() {
       c.fillRect(random() * 512, random() * 512, 1, random() * 14)
     }
   })
-}
+})
+const causticTexture = sharedTexture(() => canvasTex(256, 256, (c) => {
+  c.fillStyle = '#000'
+  c.fillRect(0, 0, 256, 256)
+  const pixels = c.getImageData(0, 0, 256, 256)
+  for (let y = 0; y < 256; y++)
+    for (let x = 0; x < 256; x++) {
+      const a = (x * tau) / 256,
+        b = (y * tau) / 256
+      const u =
+        Math.sin(a * 3 + Math.sin(b * 2) + Math.sin(a + b)) +
+        Math.cos(b * 4 + Math.cos(a * 3 - b))
+      const t = Math.max(0, 1 - Math.abs(u) * 3.5) ** 2
+      const index = 4 * (y * 256 + x)
+      pixels.data[index + 1] = t * 231
+      pixels.data[index + 2] = t * 250
+    }
+  c.putImageData(pixels, 0, 0)
+}))
 const pavement = [
   0x494b4e, 0x35444c, 0x9a806a, 0xc39667, 0xd9e5ed, 0x64717c, 0x573f2f, 0x426166, 0x797670,
   0x84654a, 0x997652, 0xd9d5c8, 0x446669, 0x277eaa,
@@ -90,6 +109,9 @@ export class Landscape {
   gate = new T.Group()
   tunnelLights = lit(0xffedd1)
   roadMats: T.MeshStandardMaterial[] = []
+  // Tiny lettering and the water surface itself add no useful detail to
+  // a 512px lake reflection. Leave them out of that pass only.
+  skipReflection: T.Material[] = []
   private filmMap!: T.DataTexture
   private filmRevision = -1
   private filmWet = -1
@@ -113,11 +135,17 @@ export class Landscape {
     shadow.camera.updateProjectionMatrix()
     // Let the depth buffer reject expensive cloud noise behind solid scenery.
     this.sky.renderOrder = 2
-    this.ground()
-    this.coast()
-    this.signs()
-    if (compact) tileScenery(root)
+  }
+  *generate(): Generator<void | 'field', void, HeightField | undefined> {
+    yield* this.ground()
+    yield* this.signs()
+    const field = yield 'field'
+    yield* this.coast(field)
+    if (this.compact) yield* tileScenery(this.group)
+    this.skipReflection.push(this.roadMats[7], this.roadMats[12])
     this.group.traverse((o) => {
+      if (o instanceof T.Mesh && o.material instanceof T.MeshBasicMaterial && o.material.map)
+        this.skipReflection.push(o.material)
       if (
         o instanceof T.Mesh &&
         o.material instanceof T.MeshStandardMaterial &&
@@ -128,7 +156,7 @@ export class Landscape {
       }
     })
   }
-  ground() {
+  private *ground() {
     const { road: r, group } = this
     const tex = roadTexture()
     tex.wrapS = tex.wrapT = T.RepeatWrapping
@@ -160,38 +188,21 @@ export class Landscape {
       return m
     })
     // Two crossing, luminous wave fronts on the submerged pavement.
-    const caustics = canvasTex(256, 256, (c) => {
-      c.fillStyle = '#000'
-      c.fillRect(0, 0, 256, 256)
-      const pixels = c.getImageData(0, 0, 256, 256)
-      for (let y = 0; y < 256; y++)
-        for (let x = 0; x < 256; x++) {
-          const a = (x * tau) / 256,
-            b = (y * tau) / 256
-          const u =
-            Math.sin(a * 3 + Math.sin(b * 2) + Math.sin(a + b)) +
-            Math.cos(b * 4 + Math.cos(a * 3 - b))
-          const t = Math.max(0, 1 - Math.abs(u) * 3.5) ** 2
-          const index = 4 * (y * 256 + x)
-          pixels.data[index + 1] = t * 231
-          pixels.data[index + 2] = t * 250
-        }
-      c.putImageData(pixels, 0, 0)
-    })
+    const caustics = causticTexture()
     caustics.wrapS = caustics.wrapT = T.RepeatWrapping
     const bed = this.roadMats[12]
     bed.emissiveMap = caustics
     bed.emissive.set(0x44bac9)
     bed.emissiveIntensity = 0.26
-    buildRoad(group, r, this.roadMats, this.lamps, this.gate, this.tunnelLights)
+    yield* buildRoad(group, r, this.roadMats, this.lamps, this.gate, this.tunnelLights)
   }
-  coast() {
+  private *coast(field?: HeightField) {
     const { group, road: r } = this,
       random = rng(7753)
     const decor = new T.Group()
     this.sea = waterSurface(r.id)
     group.add(decor, this.sea)
-    this.sea.material.uniforms.depthAtlas.value = terrain(group, r, this.quality, this.compact)
+    this.sea.material.uniforms.depthAtlas.value = yield* terrain(group, r, this.quality, this.compact, field)
     decor.name = 'Landmarks'
     if (r.id !== 0) return
     const rocks = [mat(0x54534f), mat(0x62615b), mat(0x767166)]
@@ -237,6 +248,7 @@ export class Landscape {
     }
     tower(-49, -64)
     for (let i = 0; i < 5; i++) {
+      yield
       const x = -142 - i * 33,
         z = -29 + i * 34,
         h = 26 + random() * 19
@@ -254,9 +266,9 @@ export class Landscape {
       group.add(rotor)
       this.blades.push(rotor)
     }
-    batch(decor)
+    yield* batchSteps(decor)
   }
-  signs() {
+  private *signs() {
     const r = this.road,
       group = new T.Group()
     this.group.add(group)
@@ -310,6 +322,7 @@ export class Landscape {
       gantry.rotation.y = -p.h
     }
     for (let s = 6; s < r.length; s += 12) {
+      if ((s - 6) % 384 === 0) yield
       const p = r.at(s),
         turn = Math.sin(r.at(s + 21).h - p.h)
       for (const side of [-1, 1]) {
@@ -327,7 +340,7 @@ export class Landscape {
         }
       }
     }
-    batch(group)
+    yield* batchSteps(group)
   }
   attach(road: Course) {
     this.road = road

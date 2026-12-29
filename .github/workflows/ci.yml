@@ -17,4 +17,5 @@ jobs:
       - run: npm run test:soak
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run test:browser -- modes
-      - run: npm run test:lap -- strategy
+      - run: npm run test:lap
+      - run: npm run test:maps

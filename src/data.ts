@@ -28,8 +28,7 @@ export const paints = [
   '#ca143f',
   '#ebb554',
 ]
-export const tires = ['街道', '排水', '雪地', '全地形', '拉力']
-export const views = ['驾驶舱', '引擎盖', '近追尾', '远追尾', '赛道镜头']
+export const views = ['驾驶舱', '引擎盖', '近追尾', '远追尾', '高位跟随']
 export const weather = ['晴天', '小雨', '薄雾', '降雪', '阵风', '暴雨', '阴天', '雨后湿地', '大雾']
 export const hours = ['清晨', '午后', '黄昏', '夜间']
 export const MODE_FREE = 4
@@ -86,7 +85,6 @@ export const cars = [
     width: 1.92,
     roof: 1.32,
     paint: 0,
-    tire: 0,
     xp: 0,
     stats: [85, 77, 84, 70, 52],
   },
@@ -107,7 +105,6 @@ export const cars = [
     width: 1.86,
     roof: 1.5,
     paint: 2,
-    tire: 4,
     xp: 0,
     stats: [72, 91, 75, 82, 87],
   },
@@ -128,7 +125,6 @@ export const cars = [
     width: 2.06,
     roof: 1.82,
     paint: 3,
-    tire: 3,
     xp: 180,
     stats: [64, 69, 53, 74, 99],
   },
@@ -149,7 +145,6 @@ export const cars = [
     width: 1.76,
     roof: 1.43,
     paint: 4,
-    tire: 0,
     xp: 360,
     stats: [77, 73, 96, 78, 53],
   },
@@ -170,7 +165,6 @@ export const cars = [
     width: 1.99,
     roof: 1.49,
     paint: 1,
-    tire: 1,
     xp: 650,
     stats: [88, 98, 81, 95, 57],
   },
@@ -191,7 +185,6 @@ export const cars = [
     width: 1.86,
     roof: 1.24,
     paint: 7,
-    tire: 0,
     xp: 930,
     stats: [96, 84, 91, 64, 41],
   },
@@ -199,7 +192,6 @@ export const cars = [
 export type Car = (typeof cars)[number]
 export function defaultTune(c: Car) {
   return {
-    tire: c.tire,
     height: 0,
     spring: 50,
     damping: 50,
@@ -351,7 +343,6 @@ export const goals = [
   '通过首个弯道，保持在路面内，避免碰墙。',
   '驶过浅水，保持车头稳定，出水时速度至少 30 km/h。',
 ]
-export const parts = [0, 0, 110, 180, 0]
 export const championshipPaint = 8
 export const liveryXP = [0, 0, 0, 90, 180, 310, 420, 600, Infinity]
 export const actions = {
@@ -365,7 +356,6 @@ export const actions = {
   tele: '遥测',
   flow: '行云节奏',
   nitro: '氮气加速',
-  service: '轮胎策略',
   item: '使用道具',
   pause: '暂停',
   photo: '摄影',
@@ -385,7 +375,6 @@ export const defaults = {
   tele: 'KeyT',
   flow: 'KeyQ',
   nitro: 'ShiftLeft',
-  service: 'KeyF',
   item: 'KeyB',
   pause: 'Escape',
   photo: 'KeyP',
@@ -402,9 +391,9 @@ export const settings = {
   brightness: 100,
   cockpit: 65,
   chase: 65,
-  shake: 35,
   sensitivity: 115,
   motion: 0,
+  levelHorizon: true,
   colors: false,
   scale: 100,
   reduce: false,

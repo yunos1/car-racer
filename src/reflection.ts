@@ -63,6 +63,7 @@ export class LakeReflection {
       try {
         for (const o of hidden) o.visible = false
         land.sea.visible = false
+        for (const m of land.skipReflection) m.visible = false
         land.sky.position.copy(mirror.position)
         renderer.clippingPlanes = this.clip
         renderer.setRenderTarget(this.target)
@@ -72,6 +73,7 @@ export class LakeReflection {
         renderer.clippingPlanes = planes
         land.sky.position.copy(bg)
         land.sea.visible = true
+        for (const m of land.skipReflection) m.visible = true
         for (const o of hidden) o.visible = true
       }
     }

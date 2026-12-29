@@ -23,7 +23,6 @@ const key = trackKey()
 const race = new Race()
 assert.equal(race.key, key)
 const initial = schedule(race.events.list)
-race.strategy.queue(3)
 for (let i = 0; i < 24000 && !race.end; i++) race.tick(pilot(race.v, 16))
 assert(race.end && !race.failure)
 race.settle()
@@ -32,8 +31,7 @@ const log = loadGhost()!
 assert(log)
 assert.deepEqual(log.events, initial)
 assert.deepEqual(log.sectors, race.sectors)
-assert.deepEqual(log.tires.map(t => t.id), [0, 3])
-assert(log.tires[1].time > 3 && log.tires[1].distance >= race.finish / 3)
+assert(!('tires' in log))
 assert.deepEqual(log.weather.map(w => w.id), [0, 6])
 assert(Math.abs(log.weather[1].time - 75) < 0.01)
 assert.equal(save.board[key][0].seed, race.seed)
@@ -85,21 +83,24 @@ rejectMain = false
 assert(importProfile(exported))
 assert.equal(memory.get(name), original)
 assert.deepEqual(loadGhost(), log)
-// Archived V1 recordings survive import/export but never pace a V2 race.
-const archive = JSON.parse(exported)
-const oldKey = key.replace('.v2.', '.v1.')
-archive.save.board[oldKey] = [{ ...archive.save.board[key][0], eventVersion: 1 }]
-archive.ghosts[oldKey] = { ...archive.ghosts[key], key: oldKey, eventVersion: 1 }
-delete archive.ghosts[key]
-delete archive.save.board[key]
-memory.delete(name)
-assert(importProfile(archive))
-assert.deepEqual(JSON.parse(exportProfile()).ghosts[oldKey], archive.ghosts[oldKey])
-assert.equal(new Race().ghostData.length, 0)
+// Keep old V1/V2 data available for export, isolated from current physics.
+for (const version of [1, 2]) {
+  const archive = JSON.parse(exported)
+  const oldKey = key.replace('.v' + eventVersion + '.', '.v' + version + '.')
+  archive.save.board[oldKey] = [{ ...archive.save.board[key][0], eventVersion: version }]
+  archive.ghosts[oldKey] = { ...archive.ghosts[key], key: oldKey, eventVersion: version,
+    tires: [{ time: 0, distance: 0, id: 1 }] }
+  delete archive.ghosts[key]
+  delete archive.save.board[key]
+  memory.delete(name)
+  assert(importProfile(archive))
+  assert.deepEqual(JSON.parse(exportProfile()).ghosts[oldKey], archive.ghosts[oldKey])
+  assert.equal(new Race().ghostData.length, 0)
+}
 assert(importProfile(exported))
 beginSeason()
 const first = new Race(0, 99, 0)
 assert(importProfile(exportProfile()))
 const stage = new Race(0, undefined, 0)
 assert.equal(stage.seed, 99)
-console.log('Separate leaderboards, seeded rematch, forecast, fitted tires, ghost and league reload OK')
+console.log('Separate leaderboards, seeded rematch, forecast, ghost and league reload OK')

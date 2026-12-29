@@ -11,10 +11,9 @@ function lathe(g: T.Group, m: T.Material, profile: number[][], segments: number)
   })
   return sheet(g, m, rows)
 }
-function treadMap(tire: number) {
+function treadMap(rugged: boolean) {
   const t = canvasTex(256, 512, (c) => {
-    const rugged = tire >= 2,
-      tracks = rugged ? 3 : 4
+    const tracks = rugged ? 3 : 4
     c.fillStyle = '#303033'
     c.fillRect(0, 0, 256, 512)
     for (let i = 0; i < tracks; i++) {
@@ -38,18 +37,10 @@ function treadMap(tire: number) {
         c.strokeStyle = '#0e1014'
         c.lineWidth = rugged ? 8 : 3
         c.stroke()
-        if (tire === 2)
-          for (let k = 0; k < 4; k++) {
-            c.beginPath()
-            c.moveTo(x + 2, y + 9 + k * 12)
-            c.lineTo(x + w - 3, y + dy + 9 + k * 12)
-            c.lineWidth = 2
-            c.stroke()
-          }
       }
   })
   t.wrapT = T.RepeatWrapping
-  t.repeat.y = tire >= 2 ? 5 : 4
+  t.repeat.y = rugged ? 5 : 4
   return t
 }
 export function wheelAssembly(radius: number, t: Tune, side: number, detailed: boolean) {
@@ -62,7 +53,7 @@ export function wheelAssembly(radius: number, t: Tune, side: number, detailed: b
   g.scale.x = side
   const h = truck ? 0.145 : 0.128,
     R = radius,
-    lip = R * (truck ? 0.62 : t.tire === 3 ? 0.662 : 0.731)
+    lip = R * (truck ? 0.62 : 0.731)
   const rubber = mat(0x222326, 0.025, 0.763),
     rub = mat(0x16171a, 0.02, 0.801)
   const satin = mat([0x686c71, 0xc4c8c8, 0xb28a51][rim], 0.839, 0.252),
@@ -71,7 +62,7 @@ export function wheelAssembly(radius: number, t: Tune, side: number, detailed: b
     disc = mat(0x939598, 0.763, 0.39),
     bore = mat(0x161619, 0.17, 0.62)
   const tread = mat(0xffffff, 0, 0.83)
-  tread.map = treadMap(t.tire)
+  tread.map = treadMap(truck)
   tread.bumpMap = tread.map
   tread.bumpScale = 0.008
   const seg = detailed ? 64 : 34

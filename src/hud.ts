@@ -17,7 +17,7 @@ import {
   MODE_STORM,
   MODE_CARGO,
 } from './data'
-import { strategyHud } from './strategyUI'
+import { weatherHud } from './weatherUI'
 import { rallyTimes } from './league'
 import { names } from './events'
 import { pathName } from './routes'
@@ -50,7 +50,7 @@ function label(q: string, value: string) {
 export function hud() {
   elements.clear()
   markup.clear()
-  ui.innerHTML = `<div id="hud"><div class="windshield"></div><div class="race-left"><div class="timing"><small></small><strong></strong><small></small></div><button class="strategy-hud" aria-label="天气与轮胎策略" data-action="strategy"></button></div><div class="race-events"></div><div class="center"></div>
+  ui.innerHTML = `<div id="hud"><div class="windshield"></div><div class="race-left"><div class="timing"><small></small><strong></strong><small></small></div><div class="weather-hud" aria-label="天气与路面"></div></div><div class="race-events"></div><div class="center"></div>
  <div class="dash"><div class="status"></div><div class="speed"><div class="rpm"><div></div></div><b></b> <small>KM/H</small> <i></i><div class="indicators"></div></div></div>
  <div class="navbox"><div class="navigation"></div><canvas width="342" height="294"></canvas><div class="surface"></div></div>
  <div class="flow"></div><div class="pacenote"></div><pre></pre>${square('pause', 'pause', '暂停')}<div class="notice" role="status" aria-atomic="true"></div></div>`
@@ -95,24 +95,22 @@ export function updateHud(r: Race, tele: boolean) {
   const delta = reference === undefined ? undefined : r.sectors[lastSector] - reference
   const comparison = delta === undefined ? '' :
     '　幽灵 ' + (delta > 0 ? '+' : '') + delta.toFixed(2) + ' s'
-  const pit = r.strategy.pit
-  html('.strategy-hud', strategyHud(r))
-  find('.strategy-hud').hidden = mode === MODE_ACADEMY
+  html('.weather-hud', weatherHud(r))
+  find('.weather-hud').hidden = mode === MODE_ACADEMY
   label('.timing small:first-child',
     (r.stage === undefined ? '' : '第 ' + (r.stage + 1) + ' 站 · ') + modes[mode] + '　·　' + extra)
   label('.timing strong', String(metric))
   label('.timing small:last-child',
     (r.rivals.length && mode !== MODE_ESCAPE && mode !== MODE_STUNT
       ? 'P' + r.place + ' / ' + (r.rivals.length + 1) + '　' : '') +
-    (mode >= 4 ? r.strategy.current : '分段 ' + Math.min(3, (r.sectors.length % 3) + 1) + ' / 3') +
+    (mode >= 4 ? r.conditions.current : '分段 ' + Math.min(3, (r.sectors.length % 3) + 1) + ' / 3') +
     (r.penalty && mode !== MODE_CLOCK ? '　+' + r.penalty + ' s' : '') + comparison)
-  label('.center', pit.active ? '换胎 ' + pit.remaining.toFixed(1)
-    : r.countdown > 0 ? String(Math.ceil(r.countdown)) : r.time < 0.68 ? '出发' : '')
+  label('.center', r.countdown > 0 ? String(Math.ceil(r.countdown)) : r.time < 0.68 ? '出发' : '')
   const rpm = Math.round(clamp(v.rpm / v.car.red) * 100)
   const bar = find('.rpm div').style
   bar.width = rpm + '%'
   bar.background = rpm > 89 ? '#fc3528' : 'var(--orange)'
-  label('.speed b', String(pit.active ? 0 : Math.round(v.kph)))
+  label('.speed b', String(Math.round(v.kph)))
   label('.speed i', String(v.gear || 'R'))
   label('.indicators', (v.manual && !v.electric ? 'MT' : 'AT') + '　' +
     (v.electric ? (v.gas * v.car.hp * 0.735).toFixed(0) + ' kW' : Math.round(v.rpm) + ' RPM') +
@@ -255,11 +253,11 @@ export function updateHud(r: Race, tele: boolean) {
     ? '赛道动态 · ' + r.events.announcement : ''
   label('.notice', r.notice || caption)
   label('pre', tele
-    ? `${v.car.name}   ${pit.active ? 0 : Math.round(v.kph)} km/h   ${v.gear || 'R'}   ${Math.round(v.rpm)} rpm
+    ? `${v.car.name}   ${Math.round(v.kph)} km/h   ${v.gear || 'R'}   ${Math.round(v.rpm)} rpm
 油门 ${(100 * v.gas).toFixed()}%　刹车 ${(100 * v.brake).toFixed()}%　转向 ${(v.steerAngle * 57.3).toFixed(1)}°
 纵向 ${(v.ax / 9.81).toFixed(2)} G   横向 ${(v.ay / 9.81).toFixed(2)} G
 ${surfaces[current].name}　湿度 ${(v.moisture * 100).toFixed()}%　风 ${road.wind.toFixed(1)} m/s
-${v.tires.spec.name}　磨损 ${(v.tires.wear * 100).toFixed(1)}%　抓地系数 ${(v.wheels.reduce((s, w) => s + w.grip, 0) / 4).toFixed(2)}
+抓地系数 ${(v.wheels.reduce((s, w) => s + w.grip, 0) / 4).toFixed(2)}
 轮位  载荷 N   滑移率  侧偏角  行程 mm
 ${v.wheels.map((w, i) => ['左前', '右前', '左后', '右后'][i] + ' ' + w.load.toFixed().padStart(6) + ' ' + (w.slip * 100).toFixed(1).padStart(6) + '% ' + (w.alpha * 57.3).toFixed(1).padStart(5) + '° ' + (w.compression * 1000).toFixed().padStart(5)).join('\n')}`
     : '')

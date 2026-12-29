@@ -3,14 +3,36 @@ import { angle, clamp } from './data'
 import { prefs } from './save'
 import type { Pose, Vehicle } from './vehicle'
 import { V } from './art'
+
+// Closed-form critical damping, with bounded travel for sudden heading
+// corrections at barriers. No frame-count dependence or spring overshoot.
+class Follower {
+  value = 0
+  private speed = 0
+  step(target: number, dt: number, rate: number, limit: number, reset: boolean) {
+    if (reset) {
+      this.speed = 0
+      return (this.value = target)
+    }
+    const error = clamp(this.value - target, -2 * limit / rate, 2 * limit / rate)
+    const decay = Math.exp(-rate * dt)
+    const change = (this.speed + rate * error) * dt
+    this.speed = clamp((this.speed - rate * change) * decay, -limit, limit)
+    this.value += clamp((error + change) * decay - error, -limit * dt, limit * dt)
+    return this.value
+  }
+}
+
 export class Rig {
   cam = new T.PerspectiveCamera(60, 1, 0.045, 1800)
-  h = 0
-  velocity = 0
   last = -1
-  phase = 1
-  start = new V()
-  q = new T.Quaternion()
+  private yaw = new Follower()
+  private incline = new Follower()
+  private lift = new Follower()
+  private offset = new Follower()
+  private focus = new V()
+  // Interior, mirrors and camera share one stabilized frame.
+  cabin: Pose = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, h: 0 }
   photoYaw = 0.86
   photoY = 0.25
   distance = 6.7
@@ -34,77 +56,12 @@ export class Rig {
   follow(v: Vehicle, p: Pose, dt: number, photo = false) {
     const cam = this.cam,
       mode = photo ? 5 : prefs.view
-    if (cam.view) cam.clearViewOffset()
-    const shake = prefs.reduce ? 0 : prefs.shake / 100
-    if (this.last < 0) {
-      this.h = p.h
-      this.velocity = 0
-    }
-    if (this.last !== mode) {
-      this.start.copy(cam.position)
-      this.q.copy(cam.quaternion)
-      this.phase = this.last < 0 || prefs.reduce ? 1 : 0
-      this.last = mode
-    }
-    const origin = new V(p.x, p.y, p.z)
-    // Analytic critically damped spring. Slow frames no longer leave the
-    // chase camera several steering inputs behind the car.
-    const lag = Math.min(0.25, dt)
-    const error = angle(this.h - p.h)
-    const rate = 16
-    const decay = Math.exp(-rate * lag)
-    const change = (this.velocity + rate * error) * lag
-    this.h = p.h + (error + change) * decay
-    this.velocity = (this.velocity - rate * change) * decay
-    const slope = v.point.grade * Math.cos(p.h - v.point.h)
-    const pitch = (p.pitch - slope) * shake + v.ax * 0.0023 * shake
-    cam.fov =
-      mode <= 1 ? prefs.cockpit : Math.min(85, prefs.chase + clamp(v.speed / 58) * shake * 5)
-    if (mode < 2) {
-      const basis = new T.Quaternion().setFromEuler(new T.Euler(p.pitch, -p.h, p.roll, 'YXZ'))
-      cam.position
-        .copy(
-          mode
-            ? new V(0, v.car.name === 'Dune T6' ? 1.243 : 1.082, -0.911)
-            : new V(-0.31, 1.166, 0.141),
-        )
-        .applyQuaternion(basis)
-        .add(origin)
-      cam.rotation.set(
-        (mode ? -0.118 : -0.119) + v.point.grade * Math.cos(v.point.h - p.h) + pitch * 0.29,
-        -p.h,
-        p.roll * 0.52 * shake,
-        'YXZ',
-      )
-    } else if (mode < 4) {
-      const back = (mode === 2 ? 5.37 : 8.52) + Math.max(0, v.car.len - 4.44) * 0.71
-      const pos = new V(0, (mode === 2 ? 2.32 : 3.68) - slope * back, back)
-        .applyAxisAngle(new V(0, 1, 0), -this.h)
-        .add(origin)
-      const terrain = v.road.locate(pos.x, pos.z, v.point.s)
-      const [lo, hi] = v.road.bounds(terrain.s, v.point.path)
-      pos.y = Math.max(v.road.at(terrain.s, terrain.d, v.point.path).y + 1.42, pos.y)
-      if (terrain.d < lo || terrain.d > hi) {
-        const safe = v.road.at(terrain.s, clamp(terrain.d, lo + 0.25, hi - 0.25))
-        pos.x = safe.x
-        pos.z = safe.z
-      }
-      cam.position.copy(pos)
-      cam.position.y += pitch * 0.35
-      cam.lookAt(
-        origin
-          .clone()
-          .add(
-            new V(0, 0.69 + slope * 3 + pitch * 0.5, -2.7).applyAxisAngle(new V(0, 1, 0), -this.h),
-          ),
-      )
-      cam.rotateZ(v.pose.roll * shake * 0.44)
-    } else if (mode === 4) {
-      const point = v.road.line(Math.floor((v.point.s + 8) / 36) * 36 + 28, v.point.path, 3)
-      cam.position.set(point.x, point.y + 3.6, point.z)
-      cam.lookAt(p.x, p.y + 0.64, p.z)
-      cam.fov = clamp(550 / cam.position.distanceTo(origin), 21, 69)
-    } else {
+    if (cam.view?.enabled) cam.clearViewOffset()
+    const reset = this.last < 0 || this.last === 5
+    const switchView = mode !== this.last
+    this.last = mode
+    if (photo) {
+      const origin = new V(p.x, p.y, p.z)
       const l = this.distance * Math.cos(this.photoY)
       cam.position
         .set(
@@ -117,12 +74,71 @@ export class Rig {
       cam.position.y = Math.max(cam.position.y, ground.y + 1)
       cam.lookAt(p.x, p.y + 0.62, p.z)
       cam.fov = 42
+      cam.updateProjectionMatrix()
+      return
     }
-    this.phase = Math.min(1, this.phase + dt / 0.3)
-    if (this.phase < 1) {
-      const t = 1 - this.phase ** 2 * (3 - 2 * this.phase)
-      cam.position.lerp(this.start, t)
-      cam.quaternion.slerp(this.q, t)
+
+    dt = clamp(dt, 0, 0.25)
+    const { road, point } = v
+    // Sample the interpolated position, not the last 120 Hz physics tick.
+    // Span several mesh segments so a change of grade cannot kick the horizon.
+    const { s, d } = road.locate(p.x, p.z, point.s)
+    const { path } = point
+    const a = road.at(s - 8, d, path), b = road.at(s + 8, d, path)
+    const dx = b.x - a.x, dz = b.z - a.z
+    // Bias small steering corrections toward the local road tangent. Fade
+    // the bias out for deliberate turns, slides and driving the wrong way.
+    const relative = angle(p.h - Math.atan2(dx, -dz))
+    const alignment = clamp((0.65 - Math.abs(relative)) / 0.5)
+    const reduced = prefs.reduce
+    const target = p.h - relative * alignment ** 2 * (reduced ? 0.8 : 0.63)
+    const heading = reset ? target : this.yaw.value + angle(target - this.yaw.value)
+    const h = this.yaw.step(heading, dt, reduced ? 8 : 10.5, reduced ? 0.9 : 1.15, reset)
+    const sin = Math.sin(h), cos = Math.cos(h)
+    // Only filter lateral travel. Delaying longitudinal motion makes the
+    // car grow and shrink in the frame when braking or hitting a barrier.
+    const across = (this.focus.x - p.x) * cos + (this.focus.z - p.z) * sin
+    const lag = reset ? 0 : clamp(across * Math.exp(-dt * 10), -0.42, 0.42)
+    const focus = this.focus.set(p.x + lag * cos, 0, p.z + lag * sin)
+    const grade = (b.y - a.y) * (dx * sin - dz * cos) / Math.max(1, dx * dx + dz * dz)
+    const slope = this.incline.step(clamp(Math.atan(grade), -0.32, 0.32), dt, 9, 0.32, reset)
+    const locked = prefs.levelHorizon || reduced
+    const tilt = locked ? 0 : clamp(slope * 0.46, -0.11, 0.11)
+    const jump = this.lift.step(locked ? 0 : v.jumpOffset, dt, 9, 5, reset)
+    const height = road.at(s, d, path).y + v.tune.height * 0.01
+    cam.fov = mode < 2 ? prefs.cockpit : prefs.chase
+
+    if (mode < 2) {
+      const y = height + jump * 0.22
+      Object.assign(this.cabin, { x: focus.x, y, z: focus.z, h, pitch: tilt })
+      cam.rotation.set(tilt, -h, 0, 'YXZ')
+      if (mode) cam.position.set(0, v.car.name === 'Dune T6' ? 1.243 : 1.082, -0.911)
+      else cam.position.set(-0.31, 1.166, 0.141)
+      cam.position.applyQuaternion(cam.quaternion)
+      cam.position.x += focus.x
+      cam.position.y += y
+      cam.position.z += focus.z
+      cam.rotateX(-0.119)
+    } else {
+      // Leave room above tall cars at the apex of a jump. This offset
+      // depends only on the saved lens angle, never on speed or airtime.
+      const near = 5.8 + Math.max(0, 65 - cam.fov) * 0.14
+      const back = (mode === 2 ? near : mode === 3 ? 8.52 : 7.5) +
+        Math.max(0, v.car.len - 4.44) * 0.71
+      const up = mode === 2 ? 2.5 : mode === 3 ? 3.68 : 4.4
+      const x = focus.x - sin * back, z = focus.z + cos * back
+      const rear = road.locate(x, z, s)
+      const [lo, hi] = road.bounds(rear.s, path)
+      // Ease away from barriers without steering the camera toward the car.
+      // A lookAt from a clamped position caused rapid left/right horizon swings.
+      const shift = clamp(rear.d, lo + 0.65, hi - 0.65) - rear.d
+      const side = this.offset.step(clamp(shift, -back * 0.32, back * 0.32), dt, 12, 5, switchView)
+      const ground = road.at(rear.s, rear.d, path).y
+      // Let the car rise in frame on jumps. Stay under the timing gantries.
+      const rise = jump * (mode === 2 ? 0.21 : mode === 3 ? 0.14 : 0.08)
+      const y = clamp(height + up - tilt * back + rise, ground + 1.45, ground + 5)
+      cam.position.set(x + side * Math.cos(rear.h), y, z + side * Math.sin(rear.h))
+      cam.rotation.set(Math.atan2(0.69 - up, back + 2.7) + tilt, -h, 0, 'YXZ')
     }
     cam.updateProjectionMatrix()
   }

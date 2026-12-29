@@ -1,5 +1,4 @@
-import { RaceStrategy } from './strategy'
-import { Tires, PitStop } from './tires'
+import { RaceWeather } from './raceWeather'
 import { setup, scoreStage } from './league'
 import { Challenges } from './challenges'
 import { save, tune, prefs, submit, loadGhost, storeGhost, eventSeed, commit, normalizeTune } from './save'
@@ -19,7 +18,7 @@ import {
   MODE_FREE,
   MODE_KING,
 } from './data'
-import { Course, surfaces } from './course'
+import { surfaceGrip, Course, surfaces } from './course'
 import { Vehicle, dt, empty, interpolate, type Pose } from './vehicle'
 import {
   conditionsKey, eventVersion, freshSeed, rankedKey, schedule, type Change, type Recording,
@@ -33,8 +32,6 @@ export { lookouts, gates, targetPace, routeDistance, thresholds } from './compet
 export const rivals = [1, 3, 4]
 export type Rival = {
   car: number
-  tires: Tires
-  pit: PitStop
   s: number
   d: number
   v: number
@@ -83,11 +80,10 @@ export class Race {
   record: number[][] = []
   ghostRun?: Recording
   private weatherLog: Change[] = []
-  private tireLog: Change[] = []
   ghostData: number[][] = []
   rivals: Rival[] = []
   lineup: Rival[] = []
-  strategy: RaceStrategy
+  conditions: RaceWeather
   rules: Challenges
   target = -1
   energy = 100
@@ -162,8 +158,6 @@ export class Race {
           d = this.mode === MODE_DUEL ? 2.4 : (i % 2 ? 1 : -1) * 2.45
         return {
           car,
-          tires: new Tires(),
-          pit: new PitStop(),
           s,
           d,
           path: 'main',
@@ -178,13 +172,9 @@ export class Race {
     this.lineup = [...this.rivals]
     this.rules = new Challenges(this)
     this.events = new Director(this, this.seed)
-    this.strategy = new RaceStrategy(
-      this,
-      stage === undefined ? save.compound : save.leagueCompound,
-    )
+    this.conditions = new RaceWeather(this)
     if (this.mode === 0) {
       this.weatherLog.push({ time: 0, distance: 0, id: this.startWeather })
-      this.tireLog.push({ time: 0, distance: 0, id: this.v.tires.compound })
       const replay = prefs.ghost ? loadGhost(this.key) : undefined
       if (replay && JSON.stringify(replay.events) === JSON.stringify(schedule(this.events.list))) {
         this.ghostRun = replay
@@ -260,7 +250,6 @@ export class Race {
     }
   }
   reset() {
-    if (this.strategy.pit.active) return
     const s = this.v.point.s
     this.rules.reset()
     this.v.reset(s, this.road.lane(s, this.v.point.path))
@@ -328,7 +317,6 @@ export class Race {
     const passing = yellow && !this.events.capped ? [...this.rivals].sort((a, b) => b.s - a.s) : []
     v.draft = 0
     for (const [i, ai] of this.rivals.entries()) {
-      if (ai.pit.tick(dt, ai.tires)) continue
       const previous = ai.s,
         speed = ai.v
       const gap = targetS - ai.s,
@@ -373,7 +361,7 @@ export class Race {
       const delta = Math.abs(angle(r.line(ai.s + 39, ai.path).h - line.h))
       const surface = r.substrate(ai.s, ai.d)
       const water = r.moisture(ai.s, ai.d, surface)
-      const grip = ai.tires.grip(water, speed, surface)
+      const grip = surfaceGrip(surface, water, speed)
       const cap = Math.sqrt((surfaces[surface].lat * grip * 9.8 * 36) / Math.max(0.27, delta))
       const scale =
         this.mode === MODE_KNOCKOUT
@@ -416,17 +404,12 @@ export class Race {
         ai.v = v.speed
       }
       const travel = Math.min(ai.v * dt, Math.max(0, ai.s - previous) * line.scale)
-      const stress = 1 + 0.38 * delta + 0.66 * clamp((speed - ai.v) / (dt * 7))
-      ai.tires.scrub(travel, water, surface, stress)
       if (r.wet && travel) {
         const half = (cars[ai.car].width - 0.29) / 2
         for (const side of [-half, half]) r.moisture(previous, ai.d + side, surface, 2 * travel)
       }
       this.placeRival(ai)
-      this.strategy.checkpoint(previous, ai)
-      const pit = this.strategy.pit
-      if (this.events.capped || pit.active || pit.released || ai.pit.active || ai.pit.released)
-        continue
+      if (this.events.capped) continue
       const ds = wrap(ai.s - this.progress + r.length * 0.5, r.length) - r.length * 0.5
       const dd = ai.d - v.point.d
       if (ds > 4.4 && ds < 24 && Math.abs(dd) < 2.4) v.draft = Math.max(v.draft, (24 - ds) / 19)
@@ -607,18 +590,12 @@ export class Race {
     this.time += dt
     const previous = this.progress
     input = this.events.before(input)
-    this.strategy.weather()
+    this.conditions.update()
     this.rules.endurance?.weather()
     r.update(dt)
     v.power =
       this.energy > 0 ? (1 - this.damage) * (this.rules.powers?.player.speed(this.time) ?? 1) : 0
-    const pit = this.strategy.pit
-    const stopped = pit.tick(dt, v.tires)
-    if (stopped) {
-      v.nitro = false
-      v.prev = v.pose
-      v.impact = 0
-    } else if (this.mode !== MODE_ACADEMY) {
+    if (this.mode !== MODE_ACADEMY) {
       v.nitro =
         !!input.nitro &&
         input.gas > 0.25 &&
@@ -629,18 +606,14 @@ export class Race {
       const recovery = (this.events.active('charge') ? 2 : 1) * 3.2 * clamp(v.speed / 9)
       this.nitro = clamp(this.nitro + dt * (v.nitro ? -21 : input.nitro ? 0 : recovery), 0, 100)
     }
-    if (!stopped) {
-      this.rhythm(input)
-      v.step(input)
-      this.progress += wrap(v.point.s - s + r.length / 2, r.length) - r.length / 2
-      this.trackItems(previous)
-    }
+    this.rhythm(input)
+    v.step(input)
+    this.progress += wrap(v.point.s - s + r.length / 2, r.length) - r.length / 2
+    this.trackItems(previous)
     if (v.impact > 4 && this.mode !== MODE_ACADEMY) this.contact(1, '接触护栏')
     if (this.mode === 0 && this.record.length < 18000) {
       if (this.weatherLog.at(-1)!.id !== r.currentWeather)
         this.weatherLog.push({ time: this.time, distance: this.progress, id: r.currentWeather })
-      if (stopped && !pit.active)
-        this.tireLog.push({ time: this.time, distance: this.progress, id: v.tires.compound })
     }
     if (this.mode === 0 && this.time * 10 >= this.record.length && this.record.length < 18000) {
       const p = v.pose
@@ -650,11 +623,10 @@ export class Race {
         ),
       )
     }
-    this.strategy.checkpoint(previous)
     if (this.rivals.length) this.traffic()
     this.events.after(previous)
     this.achievements.update(input)
-    if (!stopped && this.mode === 3) this.consume()
+    if (this.mode === 3) this.consume()
     if (this.mode === MODE_FREE) {
       lookouts.forEach((fraction, i) => {
         if (!this.visits.has(i) && Math.abs(v.point.s - r.length * fraction) < 10) {
@@ -751,7 +723,6 @@ export class Race {
           end: e.finishedAt ?? this.time,
         })),
         weather: this.weatherLog,
-        tires: this.tireLog,
       })
     }
   }

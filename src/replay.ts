@@ -1,6 +1,5 @@
 import { clock, weather } from './data'
 import { names } from './events'
-import { compounds } from './tires'
 import { save, storeGhost } from './save'
 import { Course } from './course'
 import { route } from './map'
@@ -45,7 +44,7 @@ export function attachReplay(root: HTMLElement, run: Recording) {
       index >= Math.round(event.start * 10) && index <= Math.round(event.end * 10)
         ? [names[run.events[i].id]] : []) ?? []
     output.textContent = [clock(index / 10), weather[at(run.weather)],
-      compounds[at(run.tires)].name, ...active].join(' · ')
+      ...active].join(' · ')
     seek.setAttribute('aria-valuetext', output.textContent)
   }
   function range() {

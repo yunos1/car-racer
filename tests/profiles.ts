@@ -14,9 +14,9 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   removeItem(key: string) { memory.delete(key) },
 } })
 const historic = {
-  xp: 430, configs: { '0-0': { height: 5 } },
+  xp: 430, compound: 3, leagueCompound: 4, configs: { '0-0': { tire: 2, height: 5 } },
   board: { '0.0.0.0.1': [{ time: 77, name: 'Aster S1', medal: '金牌' }] },
-  prefs: { keys: { tele: 'KeyB', up: 'KeyF' }, volume: 23 },
+  prefs: { keys: { tele: 'KeyB', up: 'KeyF', service: 'KeyL' }, shake: 99, volume: 23 },
 }
 memory.set(slot, '{')
 memory.set(slot + '.backup', JSON.stringify(historic))
@@ -28,7 +28,9 @@ assert.equal(tune().spring, 50)
 assert.equal(prefs.keys.tele, 'KeyB')
 assert.equal(prefs.keys.up, 'KeyF')
 assert.notEqual(prefs.keys.item, 'KeyB')
-assert.notEqual(prefs.keys.service, 'KeyF')
+assert(!('service' in prefs.keys) && !('shake' in prefs))
+assert.equal(prefs.levelHorizon, true)
+assert(!('compound' in save) && !('leagueCompound' in save) && !('tire' in tune()))
 assert.equal(new Set(Object.values(prefs.keys)).size, Object.keys(settings.keys).length)
 assert.equal(save.board['0.0.0.0.1'][0].time, 77)
 assert.equal(save.board[trackKey()], undefined)
@@ -41,7 +43,7 @@ const bad = decodeProfile({
   xp: -3, map: 8, level: 1.5, hour: -1, mode: 99, car: 5, reverse: 'yes', weather: 4, lessons: 500,
   configs: { '0-0': { tire: -1, paint: 300, height: 30, brake: null, abs: 0 }, '1-1': 42 },
   board: { '0.0.0.0.1': [null, {}, { time: 'bad' }, { name: '<invalid>', time: 1, medal: '' }] },
-  prefs: { quality: 20, volume: -10, sensitivity: null, view: 500, demo: 'false',
+  prefs: { shake: 90, quality: 20, volume: -10, sensitivity: null, view: 500, demo: 'false',
     keys: { gas: null, hand: 'F5', pause: 'Tab', item: 'Space' } },
   trophies: [2, -1, null], season: { level: 2, results: [{ order: [2, 2], dnf: true }] },
   achievements: [1], seeds: { bad: 'no' }, compound: 6, leagueCompound: -4,
@@ -57,7 +59,8 @@ assert.equal(bad.prefs.quality, settings.quality)
 assert.equal(bad.prefs.keys.pause, 'Escape')
 assert.equal(bad.prefs.keys.item, 'Space')
 assert.notEqual(bad.prefs.keys.hand, 'Space')
-assert.equal(bad.compound, -1)
+assert(!('compound' in bad) && !('leagueCompound' in bad))
+assert(!('tire' in bad.configs['0-0']) && !('shake' in bad.prefs))
 const snapshot = JSON.stringify(save)
 const slotSnapshot = memory.get(slot)
 for (const raw of [

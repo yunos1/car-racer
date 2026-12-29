@@ -10,12 +10,10 @@ import {
   hours,
   difficulty,
   actions,
-  tires,
   lessons,
   goals,
   liveryXP,
   championshipPaint,
-  parts,
   descriptions,
   views,
   MODE_ACADEMY,
@@ -35,11 +33,9 @@ import {
 } from './data'
 import { eventVersion, legacyKey, seedLabel } from './schedule'
 import { Forecast } from './weather'
-import { gridCompound } from './strategy'
-import { compounds, isCompound, PIT_SECONDS } from './tires'
 import { folder, folderSupported } from './sync'
 import { attachReplay } from './replay'
-import { ring, outlook, tireSummary } from './strategyUI'
+import { outlook } from './weatherUI'
 import { icon } from './icons'
 import { route, swatch, profile } from './map'
 import { names } from './events'
@@ -135,8 +131,7 @@ export function garage(page: number, compare: number) {
    ${choose('轮毂', 't.rim', ['石墨十辐', '银色六辐', '琥珀八辐'], t.rim, [0, 120, 320])}
    ${choose('灯组', 't.light', ['冷白', '暖黄', '冰蓝'], t.light, [0, 120, 250])}
    <p>赛后获得经验，自动解锁新涂装与部件。<br>在「设置 → 辅助」可开启全解锁演示。</p>`,
-    choose('地形胎纹', 't.tire', tires, t.tire, parts) +
-      ranges.join('') +
+    ranges.join('') +
       btn('factory', '恢复机械默认'),
     aids() +
       toggle('手动换挡', 'p.manual', prefs.manual) +
@@ -166,7 +161,7 @@ function objective(mode: number, dist: number) {
   if (mode === MODE_CLOCK) return '无限圈 · 碰撞或重置扣 3 秒'
   if (mode === MODE_CARGO)
     return '限时 ' + Math.ceil(thresholds(dist)[0] * 1.8) + ' 秒 · 金牌 ≥ 90%'
-  if (mode === MODE_STORM) return '无限圈 · ' + key(prefs.keys.service) + ' 预约换胎'
+  if (mode === MODE_STORM) return '无限圈 · 保持车况，挑战最远距离'
   if (mode === MODE_DUEL) return '先比净胜局，再比用时'
   if (mode === MODE_ESCAPE) return '甩脱优先 · 同类按用时排名'
   if (mode === MODE_STUNT) return '金牌 2000 分 · 本局关闭 TCS / ESC'
@@ -174,23 +169,9 @@ function objective(mode: number, dist: number) {
   if (mode === MODE_DRIFT) return '金牌 2500 分 · 本局关闭 TCS / ESC'
   return '金牌 ' + clock(thresholds(dist)[0])
 }
-function gridWeather(r: Course, mode: number, field: 'compound' | 'leagueCompound' = 'compound') {
-  const dist = routeDistance(r.length, mode)
+function gridWeather(r: Course, mode: number) {
   const forecast = new Forecast(mode, r.weather, r.length, r.id)
-  const recommended = gridCompound(mode, r.wet, dist)
-  const choice = isCompound(save[field]) ? save[field] : -1
-  const fitted = choice < 0 ? recommended : choice
-  return `<div class="grid-weather">
- ${outlook(forecast.fronts[0], forecast.upcoming(0), mode)}
- <div class="grid-tires">${ring(fitted)}${choose(
-   '起步胎',
-   field,
-   ['自动 · ' + compounds[recommended].name, ...compounds.map((c) => c.name)],
-   choice,
-   [],
-   [-1, 0, 1, 2, 3, 4],
- )}<span>${compounds[fitted].hint}</span></div>
- <div class="grid-pit">${key(prefs.keys.service)} 赛中预约换胎　·　紫色 P 点停留 ${PIT_SECONDS} 秒</div></div>`
+  return outlook(forecast.fronts[0], forecast.upcoming(0), mode)
 }
 function scheduleSelect(allowNew: boolean) {
   const ids = seedOptions()
@@ -201,11 +182,35 @@ function scheduleSelect(allowNew: boolean) {
   }
   return choose('排程 V' + eventVersion, 'eventSeed', labels, ids[0], [], ids)
 }
+// The briefing has two static diagrams. Retain a small set of detached
+// canvases for browsing back and forth without redrawing all road segments.
+type Preview = { road: Course; ids: number[]; plan: HTMLCanvasElement; relief: HTMLCanvasElement }
+const previews = new Map<string, Preview>()
+function preview(mode: number) {
+  const key = [save.map, save.reverse, save.weather, mode, prefs.colors].join('/')
+  const cached = previews.get(key)
+  if (cached) return cached
+  const road = new Course(save.map, save.reverse, save.weather)
+  const ids = [...new Set(road.points.map((_, i) => road.ground(road.step * i)))]
+  const plan = document.createElement('canvas')
+  plan.className = 'plan'
+  plan.width = 600
+  plan.height = 316
+  plan.setAttribute('aria-label', '赛道平面图')
+  route(plan, road, undefined, mode)
+  const relief = document.createElement('canvas')
+  relief.width = 620
+  relief.height = 68
+  relief.setAttribute('aria-label', '路线海拔剖面')
+  profile(relief, road, mode)
+  const item = { road, ids, plan, relief }
+  if (previews.size >= 8) previews.delete(previews.keys().next().value!)
+  previews.set(key, item)
+  return item
+}
 export function brief() {
-  const m = maps[save.map],
-    mode = save.mode,
-    r = new Course(save.map, save.reverse, save.weather)
-  const ids = [...new Set(r.points.map((_, i) => r.ground(r.step * i)))]
+  const m = maps[save.map], mode = save.mode
+  const { road: r, ids, plan, relief } = preview(mode)
   const dist = routeDistance(r.length, mode),
     t = tune(),
     best = mode === MODE_FREE ? undefined : save.board[trackKey()]?.[0]
@@ -213,8 +218,7 @@ export function brief() {
  <div class="layout"><section class="panel track">
  <div class="eyebrow">${m.tag}　/　0${save.map + 1}</div>
  <div class="mapname">${square('mapPrev', 'left', '上一张地图')}<h2>${m.name}</h2>${square('mapNext', 'right', '下一张地图')}</div>
- <canvas class="plan" width="600" height="316"></canvas>
- <div class="relief"><canvas width="620" height="68" aria-label="路线海拔剖面"></canvas>
+ <div class="relief">
  <div><span>海拔 ${Math.round(Math.max(...r.points.map((p) => p.y)))} m</span><b>潜航道</b><b>高架</b><span>┄ 限时捷径</span></div></div>
  <div class="legend">${ids.map((i) => '<span>' + dot(i) + '</span>').join('')}</div>
  <p>${m.desc}</p>
@@ -235,7 +239,8 @@ export function brief() {
    m.weathers,
  )}
  ${choose('时间', 'hour', hours, save.hour)}
- ${choose('难度', 'level', difficulty, save.level)}${choose('地形胎纹', 't.tire', tires, t.tire, parts)}</div>
+ ${choose('难度', 'level', difficulty, save.level)}
+ ${choose('镜头', 'p.view', views, prefs.view)}</div>
  ${gridWeather(r, mode)}
  <p class="brief-desc">${descriptions[mode]}<br>${(dist / 1000).toFixed(2)} km　·　${mode === MODE_FREE ? '自由' : mode === MODE_DUEL ? '最多三圈' : mode === MODE_CLOCK || mode === MODE_KNOCKOUT || mode === MODE_STORM ? '每圈' : mode === 1 ? '赛段' : Math.round(dist / r.length) + ' 圈'}</p>
  <div class="raceinfo">${mode === MODE_FREE ? '随机 1–3 个事件' : scheduleSelect(true)}
@@ -247,8 +252,10 @@ export function brief() {
  </section></div>
  <div class="help">${key(prefs.keys.gas)} 加速　${key(prefs.keys.brake)} 制动 / 倒车　${key(prefs.keys.left) + key(prefs.keys.right)} 转向　${key(prefs.keys.hand)} 手刹　${key(prefs.keys.cam)} 镜头　${key(prefs.keys.tele)} 遥测　${key(prefs.keys.reset)} 重置</div>
  </div>`
-  route(ui.querySelector('canvas')!, r, undefined, mode)
-  profile(ui.querySelector('.relief canvas')!, r, mode)
+  const chart = ui.querySelector('.relief')!
+  chart.before(plan)
+  chart.prepend(relief)
+  return r
 }
 export function settings(page: number, waiting?: Action, paused = false) {
   const p = prefs
@@ -272,9 +279,9 @@ export function settings(page: number, waiting?: Action, paused = false) {
           '</div><p class="profile-status" aria-live="polite"></p>'
         : ''),
     choose('镜头', 'p.view', views, p.view) +
+      toggle('固定地平线', 'p.levelHorizon', p.levelHorizon) +
       slider('驾驶舱 FOV', 'p.cockpit', p.cockpit, 55, 75) +
       slider('追尾 FOV', 'p.chase', p.chase, 55, 85) +
-      slider('镜头晃动', 'p.shake', p.shake, 0, 100) +
       slider('转向灵敏度 %', 'p.sensitivity', p.sensitivity, 50, 155) +
       toggle('显示个人幽灵', 'p.ghost', p.ghost) +
       toggle('行云节奏', 'p.rhythm', p.rhythm) +
@@ -298,6 +305,7 @@ export function league() {
   const complete = results.length === calendar.length
   const level = save.season && !complete ? save.season.level : (save.leagueLevel ?? save.level)
   const stage = complete ? 0 : results.length
+  const road = new Course(stage, false, maps[stage].weathers[0])
   const table = standings(results)
   const champion = complete ? table[0].name : ''
   const rounds = calendar
@@ -327,8 +335,9 @@ export function league() {
     ${switcher()}
     ${!save.season || complete ? choose('新赛季难度', 'leagueLevel', difficulty, save.leagueLevel ?? save.level) : '<p>分站自动保存 · 本赛季难度 ' + difficulty[level] + '</p>'}
     <p>${maps[stage].name}　·　${descriptions[calendar[stage]]}</p>
-    ${gridWeather(new Course(stage, false, maps[stage].weathers[0]), calendar[stage], 'leagueCompound')}
+    ${gridWeather(road, calendar[stage])}
     ${btn('seasonStart', complete ? '开启下一赛季' : '出发 · 第 ' + (stage + 1) + ' 站', 'flag', 'primary')}</section></div></div>`
+  return road
 }
 export function academy() {
   modal(
@@ -353,10 +362,9 @@ function ghostSummary(run: ReturnType<typeof loadGhost>) {
   const events = run.events.map(e =>
     Math.round(e.start) + ' m · ' + (names[e.id] ?? '赛道事件')).join('　')
   const weatherLog = run.weather.map(e => clock(e.time) + ' ' + weather[e.id]).join('　')
-  const tires = run.tires.map(e => clock(e.time) + ' ' + compounds[e.id].name).join('　')
   return `<details class="replay-log"><summary>最佳幽灵 · ${cars[run.car].name} · ${clock(run.time)}</summary>
     <div class="replay-player"></div>
-    <p>赛道事件　${events}</p><p>天气　${weatherLog}</p><p>用胎　${tires}</p>
+    <p>赛道事件　${events}</p><p>天气　${weatherLog}</p>
     <p>分段累计　${run.sectors.map(clock).join('　')}</p></details>`
 }
 export function board() {
@@ -437,9 +445,7 @@ export function pause(r: Race) {
             .join('') +
           '</div>'
         : '') +
-      tireSummary(r) +
       btn('resume', '继续驾驶', '', 'primary') +
-      (r.mode !== MODE_ACADEMY ? btn('strategy', '轮胎策略', 'wheel') : '') +
       (r.mode === MODE_FREE
         ? btn('photo', '摄影模式', 'camera') + btn('finish', '结束探索')
         : btn('race', '重新开始')) +
@@ -452,7 +458,7 @@ export function result(r: Race) {
   const fresh = cars.filter((c) => c.xp > save.xp - awardedXP && c.xp <= save.xp)
   const unlocks = [
     ...fresh.map((c) => c.name),
-    ...([90, 100, 110, 120, 180, 250, 260, 310, 320, 420, 600].some(
+    ...([90, 100, 120, 180, 250, 260, 310, 320, 420, 600].some(
       (n) => n > save.xp - awardedXP && n <= save.xp,
     )
       ? ['新零件或涂装']
@@ -504,7 +510,6 @@ export function result(r: Race) {
             .join('') +
           '</div>'
         : '') +
-      tireSummary(r) +
       (r.mode === MODE_ACADEMY && !r.failure && r.lesson < 2
         ? btn('lesson' + (r.lesson + 1), '下一课', '', 'primary')
         : '') +

@@ -5,30 +5,18 @@ import { wrap, MODE_ACADEMY, MODE_FREE } from './data'
 import { surfaces } from './course'
 import type { Race } from './race'
 import { lookouts, gates } from './competition'
-import { pitMarkers } from './strategy'
-import type { Path } from './routes'
 import { Model } from './model'
 import { Marshals } from './marshals'
 import type { Pose } from './vehicle'
 
-export class Effects {
+// Allocate instance colors before compiling so the first spray never swaps shaders.
+export class Particles {
   group = new T.Group()
-  marshals: Marshals
-  trails: T.InstancedMesh
-  marks = 0
-  previous?: Pose
   count: number
+  trails: T.InstancedMesh
   drops: T.Points
   dust: T.InstancedMesh
-  particles: { x: number; y: number; z: number; dx: number; dy: number; dz: number; t: number }[] =
-    []
-  cursor = 0
-  obj = new T.Object3D()
-  constructor(public race: Race) {
-    const { road: r } = race
-    this.marshals = new Marshals(race)
-    this.group.add(this.marshals.group)
-    const low = prefs.quality === 0
+  constructor(readonly low: boolean) {
     this.count = low ? 260 : 1150
     this.trails = new T.InstancedMesh(
       new T.PlaneGeometry(0.226, 1),
@@ -40,6 +28,7 @@ export class Effects {
       }),
       this.count,
     )
+    this.trails.setColorAt(0, new T.Color())
     this.trails.count = 0
     this.trails.renderOrder = 2
     this.trails.frustumCulled = false
@@ -71,9 +60,36 @@ export class Effects {
       new T.MeshBasicMaterial({ map, transparent: true, opacity: 0.55, depthWrite: false }),
       low ? 48 : 160,
     )
+    this.dust.setColorAt(0, new T.Color())
     this.dust.count = 0
     this.dust.frustumCulled = false
     this.group.add(this.trails, this.drops, this.dust)
+  }
+}
+
+export class Effects {
+  group = new T.Group()
+  marshals: Marshals
+  trails: T.InstancedMesh
+  marks = 0
+  previous?: Pose
+  count: number
+  drops: T.Points
+  dust: T.InstancedMesh
+  particles: { x: number; y: number; z: number; dx: number; dy: number; dz: number; t: number }[] =
+    []
+  cursor = 0
+  obj = new T.Object3D()
+  constructor(public race: Race, pool: Particles) {
+    const { road: r } = race
+    this.marshals = new Marshals(race)
+    this.group.add(this.marshals.group)
+    this.count = pool.count
+    this.trails = pool.trails
+    this.dust = pool.dust
+    this.drops = pool.drops
+    this.trails.count = this.dust.count = 0
+    this.group.add(pool.group)
     const signs = new T.Group(),
       yellow = lit(0xffbd32),
       cyan = lit(0x60fbe5),
@@ -87,48 +103,6 @@ export class Effects {
         cyl(signs, m, q.x, q.y + 2, q.z, 0.088, 0.118, 4)
       }
       box(signs, m, p.x, p.y + 0.024, p.z, 2 * r.width, 0.025, 0.42).rotation.y = -p.h
-    }
-    const service = pitMarkers(race.mode, r.length, race.finish)
-    if (service.length) {
-      const violet = lit(0xbc8eff)
-      const board = new T.MeshBasicMaterial({
-        map: canvasTex(128, 128, (ctx) => {
-          ctx.fillStyle = '#ad80ff'
-          ctx.fillRect(0, 0, 128, 128)
-          ctx.fillStyle = '#291747'
-          ctx.fillRect(6, 6, 116, 116)
-          ctx.fillStyle = '#f6edff'
-          ctx.font = 'italic bold 106px Arial'
-          ctx.textAlign = 'center'
-          ctx.fillText('P', 59, 103)
-        }),
-      })
-      for (const s of service) {
-        const part = r.section(s)
-        const paths: Path[] = ['main']
-        if (part?.inRoad) paths.push(part.j.type)
-        for (const path of paths) {
-          const [lo, hi] = r.bounds(s, path)
-          const p = r.line(s, path)
-          for (const side of [-1, 1]) {
-            const d = side < 0 ? lo + 0.1 : hi - 0.1
-            const q = r.at(s, d, path)
-            cyl(signs, violet, q.x, q.y + 1.35, q.z, 0.074, 0.074, 2.7)
-            box(signs, board, q.x, q.y + 2.55, q.z, 1.58, 1.58, 0.08).rotation.y = -p.h
-          }
-          if (s !== 0) {
-            for (let d = lo + 0.8; d < hi - 0.6; d += 1.3) {
-              const q = r.at(s, d, path)
-              box(signs, violet, q.x, q.y + 0.032, q.z, 0.71, 0.018, 0.19).rotation.set(
-                Math.atan(q.grade),
-                -q.h,
-                0,
-                'YXZ',
-              )
-            }
-          }
-        }
-      }
     }
     if (race.mode === MODE_FREE) {
       for (const u of lookouts) {
@@ -248,7 +222,6 @@ export class Effects {
     const dusty = [2, 3, 4, 6, 7, 9, 1, 11, 12, 13].includes(id)
     if (
       !mode &&
-      !this.race.strategy.pit.active &&
       dt > 0 &&
       v.speed > 4 &&
       (spray || dusty || slip > 0.24)
@@ -366,12 +339,11 @@ export class Interior {
         box(model.wheel, black, s * 0.237, 0.032 - i * 0.022, 0.073, 0.021, 0.016, 0.018, 0.007)
     }
   }
-  render(renderer: T.WebGLRenderer, scene: T.Scene, race: Race, dt: number) {
+  render(renderer: T.WebGLRenderer, scene: T.Scene, race: Race, p: Pose, dt: number) {
     this.clock -= dt
     if (this.clock > 0) return
     this.clock = prefs.quality === 0 ? 0.12 : 0.055
     const { v } = race,
-      p = v.pose,
       c = this.camera
     const canvas = this.dial.image as HTMLCanvasElement,
       ctx = canvas.getContext('2d')!

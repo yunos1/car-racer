@@ -77,6 +77,19 @@ input[role='switch']:checked:before {
   transition: none !important;
   animation: none !important;
 }
+/* Software compositors can spend multiple frames blurring the same 3D
+   backdrop for each change of map. Keep the briefing fully opaque here. */
+.software #ui * {
+  backdrop-filter: none;
+  transition: none;
+}
+.software #ui .setup,
+.software #ui .league {
+  background: radial-gradient(ellipse at 80% 10%, #263d55, #0a1525 78%);
+}
+.software #ui .panel {
+  background-color: #101e30;
+}
 .stack {
   display: grid;
   gap: 1rem;
@@ -829,7 +842,7 @@ nav:has([data-action='league']) button:not(.primary) {
   }
 }
 
-/* Weather forecast and race compounds */
+/* Weather forecast */
 .layout .options {
   gap: 0.78rem;
   padding: 1.38rem 1.68rem;
@@ -843,10 +856,6 @@ nav:has([data-action='league']) button:not(.primary) {
 }
 .options .details {
   line-height: 1.55;
-}
-.grid-weather {
-  display: grid;
-  gap: 0.6rem;
 }
 .outlook {
   display: flex;
@@ -881,36 +890,10 @@ nav:has([data-action='league']) button:not(.primary) {
 .outlook > div:first-child small {
   color: #76eada;
 }
-.grid-tires,
-.pit-current,
-.stint,
-.conditions,
-.pit-meta,
-.pit-label {
+.conditions {
   display: flex;
   gap: 0.62rem;
   align-items: center;
-}
-.grid-tires span {
-  margin-left: auto;
-  color: #c4d3e7;
-  font-size: 0.85rem;
-}
-.grid-pit {
-  color: #d1bcff;
-  font-size: 0.86rem;
-}
-.compound {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  border: 0.17em solid var(--tire);
-  border-radius: 50%;
-  width: 1.82em;
-  height: 1.82em;
-  font: italic 900 0.96rem/1 Arial;
-  background: #0a1320;
-  color: var(--tire);
 }
 .race-left {
   position: absolute;
@@ -923,7 +906,7 @@ nav:has([data-action='league']) button:not(.primary) {
 .race-left .timing {
   position: static;
 }
-.strategy-hud {
+.weather-hud {
   display: grid;
   border-radius: 0.7rem;
   padding: 0.79rem 1rem;
@@ -937,101 +920,18 @@ nav:has([data-action='league']) button:not(.primary) {
   font-variant-numeric: tabular-nums;
   justify-content: stretch;
 }
-.strategy-hud[hidden] {
+.weather-hud[hidden] {
   display: none;
 }
-.strategy-hud .conditions span {
+.weather-hud .conditions span {
   margin-left: auto;
   color: #bceaff;
 }
-.conditions b,
-.stint b {
+.conditions b {
   font-size: 0.96rem;
 }
 .coming {
   color: #b8d2e7;
-}
-.stint {
-  padding-top: 0.48rem;
-  border-top: 1px solid var(--edge);
-  gap: 0.45rem;
-}
-.stint.caution {
-  color: #ffab76;
-}
-.stint .compound {
-  font-size: 0.81rem;
-}
-.wear {
-  height: 0.24rem;
-  border-radius: 1rem;
-  background: #ffffff2e;
-  overflow: hidden;
-}
-.wear i {
-  display: block;
-  height: 100%;
-}
-.pit-label {
-  color: #dac4ff;
-  margin-top: 0.09rem;
-}
-.pit-panel {
-  width: min(38rem, 94vw);
-  gap: 0.94rem;
-  background: linear-gradient(145deg, #192d44f7, #091421fa 70%);
-}
-.pit-meta {
-  justify-content: space-between;
-  color: #b6c8db;
-  font-size: 0.93rem;
-}
-.pit-meta span {
-  color: #d7bfff;
-}
-.pit-current {
-  font-size: 1rem;
-}
-.pit-tip {
-  font-size: 0.96rem;
-  color: #82f2e1;
-  padding-left: 0.7rem;
-  border-left: 3px solid;
-}
-.tires-list {
-  display: grid;
-  gap: 0.44rem;
-}
-.tires-list button {
-  justify-content: start;
-  gap: 0.78rem;
-  padding: 0.66rem 0.84rem;
-}
-.tires-list b {
-  min-width: 3.3rem;
-  text-align: left;
-}
-.tires-list small {
-  color: #ccdcec;
-  font-weight: 500;
-}
-.tires-list em {
-  margin-left: auto;
-  color: #ffb683;
-  font-size: 0.9rem;
-  font-style: normal;
-}
-.pit-panel .row button {
-  flex: 1;
-}
-.race-stints {
-  color: #c5d0e1;
-}
-.race-stints > div:first-child {
-  color: white;
-}
-.race-stints > div:first-child span {
-  color: #decfff;
 }
 @media (max-height: 740px) {
   .layout .options {
@@ -1045,32 +945,15 @@ nav:has([data-action='league']) button:not(.primary) {
   .race-left .timing {
     padding: 0.58rem 0.85rem;
   }
-  .strategy-hud {
+  .weather-hud {
     padding: 0.48rem 0.7rem;
     gap: 0.22rem;
-  }
-  .stint {
-    padding-top: 0.28rem;
-  }
-  .pit-panel {
-    padding: 1.2rem;
-    gap: 0.65rem;
   }
 }
 @media (max-width: 530px) {
   .outlook > div {
     flex-direction: column;
     text-align: center;
-  }
-  .grid-tires {
-    flex-wrap: wrap;
-  }
-  .tires-list button {
-    gap: 0.38rem;
-    padding-inline: 0.6rem;
-  }
-  .tires-list small {
-    font-size: 0.77rem;
   }
 }
 /* Reserve the lower edge of the brief for keyboard hints. */
@@ -1081,7 +964,7 @@ nav:has([data-action='league']) button:not(.primary) {
   margin-top: 2.4vh;
   margin-bottom: 1.8vh;
 }
-.cup-grid .panel:last-child:has(.grid-weather) {
+.cup-grid .panel:last-child:has(.outlook) {
   gap: 0.72rem;
   padding-block: 1.2rem;
 }

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { add, batch, box, canvasTex, cyl, lit, mat, sheet } from './art'
+import { add, batch, batchSteps, box, canvasTex, cyl, lit, mat, sheet } from './art'
 import { type Course } from './course'
 import { type Path, pathName, type Junction } from './routes'
 
@@ -26,8 +26,9 @@ class Ribbons {
     uv.push(0, start / 12, u, start / 12, 0, end / 12, u, end / 12)
     index.push(i, i + 1, i + 3, i, i + 3, i + 2)
   }
-  finish(group: T.Group) {
+  *finish(group: T.Group) {
     for (const [m, b] of this.buffers) {
+      if (b.p.length > 10000) yield
       const g = new T.BufferGeometry()
       g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3))
       g.setAttribute('uv', new T.Float32BufferAttribute(b.uv, 2))
@@ -39,7 +40,7 @@ class Ribbons {
   }
 }
 
-export function buildRoad(
+export function* buildRoad(
   group: T.Group,
   r: Course,
   pavement: T.Material[],
@@ -50,6 +51,13 @@ export function buildRoad(
   const ribbons = new Ribbons(),
     props = new T.Group()
   group.add(props, gate)
+  // The same posts and bridge supports repeat hundreds of times. Store
+  // transforms directly, avoiding thousands of meshes, copies and merges.
+  const posts = new Map<T.Material, T.Matrix4[]>()
+  function post(m: T.Material, x: number, y: number, z: number, w: number, h: number) {
+    if (!posts.has(m)) posts.set(m, [])
+    posts.get(m)!.push(new T.Matrix4().makeScale(w, h, w).setPosition(x, y, z))
+  }
   const white = mat(0xecefe6),
     red = mat(0xf05530),
     steel = mat(0x929cac, 0.47),
@@ -169,23 +177,33 @@ export function buildRoad(
       strip(steel, x, 0.72, x - sign * 0.1, 0.72, y, y - sign * 0.1)
       if (i % 3 === 0) {
         const [X, Y, Z] = a.point(x, 0)
-        box(props, steel, X, Y + 0.36, Z, 0.14, 0.81, 0.14)
+        post(steel, X, Y + 0.36, Z, 0.14, 0.81)
         if (wet || i % 9 === 0)
-          box(props, wet ? ice : main ? sun : paint, X, Y + 0.94, Z, 0.15, wet ? 0.72 : 0.34, 0.15)
+          post(wet ? ice : main ? sun : paint, X, Y + 0.94, Z, 0.15, wet ? 0.72 : 0.34)
       }
       if (i % 10 === 0 && a.p.y > 1 && Math.abs(x) > 3.5) {
         const [X, Y, Z] = a.point(x - sign * 1.05, 0)
-        cyl(props, concrete, X, (Y - 16) / 2 - 0.35, Z, 0.61, 0.82, Y + 15, 7)
+        post(concrete, X, (Y - 16) / 2 - 0.35, Z, 1, Y + 15)
       }
     }
     strip(concrete, a.left, -0.9, a.right, -0.9, b.left, b.right)
   }
   for (let i = 0; i < r.n; i++) {
+    if (i % 40 === 0) yield
     const part = r.section((i + 0.5) * r.step)
     segment(i, 'main', !!part?.inRoad)
     if (part?.inRoad) segment(i, part.j.type, true)
   }
-  ribbons.finish(group)
+  for (const [material, transforms] of posts) {
+    const geometry = material === concrete
+      ? new T.CylinderGeometry(0.61, 0.82, 1, 7)
+      : new T.BoxGeometry()
+    const mesh = new T.InstancedMesh(geometry, material, transforms.length)
+    transforms.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
+    mesh.receiveShadow = material instanceof T.MeshStandardMaterial
+    group.add(mesh)
+  }
+  yield* ribbons.finish(group)
   for (let i = 0; i < 28; i++)
     for (let j = 0; j < 2; j++) {
       const p = r.at(j * 0.5, (i - 13.5) * 0.5)
@@ -299,7 +317,7 @@ export function buildRoad(
     }
   }
   sheet(props, roof, rows)
-  batch(props)
+  yield* batchSteps(props)
   batch(gate)
   gate.visible = !r.cutOpen
 }

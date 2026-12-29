@@ -21,7 +21,7 @@ export const eventNames = {
 }
 
 // Bump this when the planner, terrain or forecast changes incompatibly.
-export const eventVersion = 2
+export const eventVersion = 3
 export type Conditions = {
   map: number
   reverse: boolean
@@ -66,7 +66,6 @@ export type Recording = {
   eventTimes?: { start: number; end: number }[]
   clip?: [number, number]
   weather: Change[]
-  tires: Change[]
   sectors: number[]
 }
 export const schedule = (list: Incident[]): ScheduledEvent[] =>

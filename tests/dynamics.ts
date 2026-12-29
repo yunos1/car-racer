@@ -56,7 +56,7 @@ for (const i of [0, 1, 2, 3, 4]) {
     if (v.impact) hits++
   }
   assert(distance >= road.length)
-  console.log('street tire', i, distance.toFixed(), hits, v.point.d.toFixed(2), v.kph.toFixed())
+  console.log('standard grip', i, distance.toFixed(), hits, v.point.d.toFixed(2), v.kph.toFixed())
   v.reset(0)
   for (let j = 0; j < 900; j++) v.step({ ...empty, gas: 1 })
   console.log(

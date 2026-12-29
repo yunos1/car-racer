@@ -21,7 +21,6 @@ function test(tune: Partial<Tune>, ground = 0, braking = false, model = 0) {
   return result
 }
 for (const [key, low, high, id, brake] of [
-  ['tire', 0, 2, 5, true],
   ['height', -4, 9, 2, false],
   ['spring', 0, 100, 2, false],
   ['damping', 0, 100, 2, false],

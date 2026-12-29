@@ -1,8 +1,7 @@
 import { Course, surfaces } from './course'
 import { prefs } from './save'
-import { pitMarkers } from './strategy'
 import type { Race } from './race'
-import { lookouts, routeDistance } from './competition'
+import { lookouts } from './competition'
 import { supplies } from './powerups'
 import { checkpoints } from './challenges'
 import { MODE_FREE, MODE_KING, MODE_CLOCK, MODE_ITEMS, MODE_ESCAPE } from './data'
@@ -162,20 +161,6 @@ export function route(
       dot(s, next ? '#ffdf75' : '#71f4b5', next ? 9 : 5)
     })
   if (mode === MODE_ITEMS) for (const u of supplies) dot(u * road.length, '#db8dff', 7)
-  const gates = pitMarkers(mode, road.length, routeDistance(road.length, mode))
-  if (gates.length) {
-    c.save()
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.font = 'bold 15px Arial'
-    for (const s of gates) {
-      const p = road.at(s)
-      dot(s, '#a879ff', 11)
-      c.fillStyle = '#fff'
-      c.fillText('P', X(p.x), Z(p.z) + 1)
-    }
-    c.restore()
-  }
   const pose = race?.v.pose ?? replay
   if (!pose) return
   if (race) for (const [i, rival] of race.rivals.entries())

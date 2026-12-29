@@ -1,6 +1,6 @@
 {
   "name": "cruise-horizon",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
     "test:lap": "node --import tsx tests/lap.mjs",
     "ci": "npm audit --audit-level=high && npm run build && npm test",
     "test:responsiveness": "node tests/responsiveness.mjs",
+    "test:maps": "node tests/maps.mjs",
     "test:startup": "node tests/startup.mjs"
   },
   "dependencies": {

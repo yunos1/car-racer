@@ -33,7 +33,6 @@ import { reservedKey } from './profile'
 import { Sound } from './audio'
 import { ui, home } from './ui'
 import { hud, updateHud } from './hud'
-import { pitMenu } from './strategyUI'
 import * as M from './menus'
 const loader = document.querySelector('#load')!
 const progress = loader.querySelector('progress')!
@@ -53,7 +52,6 @@ let garageTab = 0,
   compare = save.car === 0 ? 1 : 0,
   lesson = 0,
   waiting: Action | undefined
-let pitFromPause = false
 let lastCue = -Infinity
 let previous = 'home',
   fromGarage = 'home',
@@ -79,29 +77,46 @@ function free() {
 }
 function show(name: string) {
   const was = screen
+  if (name === 'race' && (was === 'brief' || was === 'league' || was === 'academy') &&
+      display.waitForTrack(() => show('race'))) {
+    const start = ui.querySelector<HTMLButtonElement>(
+      '[data-action="race"],[data-action="seasonStart"],[data-action="lesson' + lesson + '"]',
+    )!
+    if (was === 'academy') ui.querySelectorAll<HTMLButtonElement>('.course').forEach(b => b.disabled = true)
+    start.textContent = '正在准备赛道…'
+    start.setAttribute('aria-label', start.textContent)
+    start.disabled = true
+    return
+  }
+  if (name !== 'brief' && name !== 'league') display.preview()
   if (name === 'garage' && was !== name) fromGarage = was
   if (name === 'settings' && was !== name) {
     previous = was
     settingsTab = 0
   }
-  if (!['race', 'pause', 'settings', 'photo', 'result', 'strategy'].includes(name)) free()
-  display.dirty = true
+  if (!['race', 'pause', 'settings', 'photo', 'result'].includes(name)) free()
+  if (display.land && (name === 'home' || name === 'garage')) display.car()
+  else if (race) display.dirty = true
   input.clearSteering()
   screen = name
   waiting = undefined
   if (name === 'home') {
     if (!display.land) display.build(new Course())
+    if (save.map || save.reverse) display.preview(new Course(save.map, save.reverse, save.weather))
     home()
   } else if (name === 'garage') M.garage(garageTab, compare)
   else if (name === 'brief') {
     if (save.mode === MODE_ACADEMY) save.mode = 0
-    M.brief()
+    display.preview(M.brief())
   } else if (name === 'board') {
     if (save.mode === MODE_FREE || save.mode === MODE_ACADEMY) save.mode = 0
     M.board()
   } else if (name === 'achievements') M.achievementBoard()
-  else if (name === 'league') M.league()
-  else if (name === 'academy') M.academy()
+  else if (name === 'league') display.preview(M.league())
+  else if (name === 'academy') {
+    M.academy()
+    display.preview(new Course(0, false, 0, false))
+  }
   else if (name === 'settings') M.settings(settingsTab, waiting, !!race)
   else if (name === 'race') {
     const stage = was === 'league' ? save.season?.results.length : race?.stage
@@ -131,10 +146,7 @@ function show(name: string) {
     hud()
     updateHud(race, tele)
   } else if (name === 'pause' && race) M.pause(race)
-  else if (name === 'strategy' && race) {
-    pitFromPause = was === 'pause'
-    pitMenu(race)
-  } else if (name === 'photo' && race) M.photo(race.road.weather)
+  else if (name === 'photo' && race) M.photo(race.road.weather)
   else if (name === 'result' && race) {
     race.settle()
     M.result(race)
@@ -146,7 +158,6 @@ function mapChange(id: number) {
   save.weather = maps[save.map].weathers[0]
   save.hour = maps[save.map].hour
   normalize()
-  display.car()
   show(screen)
 }
 function refreshProfile() {
@@ -189,14 +200,8 @@ function action(id: string) {
   } else if (id === 'expand') {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen().catch(() => {})
-  } else if (screen === 'strategy' && race && (id.startsWith('fit') || id === 'cancelPit')) {
-    race.strategy.queue(id === 'cancelPit' ? undefined : +id.slice(3))
-    action('back')
   } else if (id === 'back') {
-    if (screen === 'strategy') {
-      if (pitFromPause) show('pause')
-      else action('resume')
-    } else if (screen === 'settings') show(previous)
+    if (screen === 'settings') show(previous)
     else if (screen === 'garage') show(fromGarage === 'brief' ? 'brief' : 'home')
     else if (screen === 'photo' || screen === 'pause') action('resume')
     else show('home')
@@ -247,10 +252,9 @@ function action(id: string) {
       } while (!available(save.car))
     if (compare === save.car) compare = (save.car + 1) % cars.length
     normalize()
-    display.car()
     show(screen)
   } else if (id.startsWith('map'))
-    mapChange(id === 'mapPrev' ? save.map - 1 : id === 'mapNext' ? save.map + 1 : +id.slice(3))
+    return mapChange(id === 'mapPrev' ? save.map - 1 : id === 'mapNext' ? save.map + 1 : +id.slice(3))
   else if (id.startsWith('tab')) {
     garageTab = +id.slice(3)
     show('garage')
@@ -314,7 +318,7 @@ ui.oninput = (e) => {
   }
   if (id.startsWith('t.')) {
     Object.assign(tune(), { [id.slice(2)]: value })
-    if (['t.sticker', 't.rim', 't.light', 't.tire'].includes(id)) display.car()
+    if (['t.sticker', 't.rim', 't.light'].includes(id)) display.car()
   } else if (id.startsWith('p.')) {
     Object.assign(prefs, { [id.slice(2)]: value })
     if (id === 'p.demo') {
@@ -333,7 +337,7 @@ ui.oninput = (e) => {
   if (screen === 'brief' || screen === 'board' || screen === 'league') show(screen)
   if (screen === 'photo' && race && id === 'weather') {
     display.probeKey = ''
-    race.strategy.photo(+el.value)
+    race.conditions.photo(+el.value)
   }
   commit()
 }
@@ -352,24 +356,12 @@ function press(a: Action) {
     if (a === 'tele') tele = !tele
     if (a === 'flow') race.activate()
     if (a === 'item') race.rules.powers?.use()
-    if (a === 'service' && race.mode !== MODE_ACADEMY) show('strategy')
     if (a === 'manual' && !race.v.electric) {
       prefs.manual = race.v.manual = !race.v.manual
       commit()
     }
     if (race.v.manual && (a === 'up' || a === 'down')) race.v.change(a === 'up' ? 1 : -1)
     if (a === 'photo' && race.mode === MODE_FREE) show('photo')
-  } else if (screen === 'strategy') {
-    if (a === 'pause' || a === 'reset') action('back')
-    else if (a === 'service') (document.activeElement as HTMLButtonElement)?.click()
-    else if (['left', 'right', 'gas', 'brake', 'up', 'down'].includes(a)) {
-      const list = Array.from(ui.querySelectorAll<HTMLButtonElement>('button:enabled'))
-      const index = list.indexOf(document.activeElement as HTMLButtonElement)
-      const step = ['left', 'gas', 'down'].includes(a) ? -1 : 1
-      list[wrap(index + step, list.length)].focus()
-    }
-  } else if (screen === 'pause' && a === 'service' && race?.mode !== MODE_ACADEMY) {
-    show('strategy')
   } else if (screen === 'home') {
     if (a === 'left' || a === 'right') action(a === 'left' ? 'prev' : 'next')
     if (a === 'gas' || a === 'brake') {
@@ -399,14 +391,6 @@ window.addEventListener(
       prefs.keys[waiting] = e.code
       waiting = undefined
       show('settings')
-      return
-    }
-    if (screen === 'strategy' && /^Digit[1-5]$/.test(e.code)) {
-      e.preventDefault()
-      if (!e.repeat)
-        ui.querySelector<HTMLButtonElement>(
-          '[data-action="fit' + (+e.code.slice(-1) - 1) + '"]',
-        )?.click()
       return
     }
     if (e.code === 'Escape' && screen !== 'race' && screen !== 'home') {
@@ -489,7 +473,6 @@ document.addEventListener('visibilitychange', () => {
   last = -1
   if (document.hidden && screen === 'race') show('pause')
 })
-let lastRender = -Infinity
 function frame(ms: number) {
   const delta = last < 0 ? 0 : clamp((ms - last) * 0.001, 0, 0.25)
   last = ms
@@ -523,13 +506,11 @@ function frame(ms: number) {
       1.46,
     )
   }
-  sound.update(screen === 'race' && !race?.strategy.pit.active ? race?.v : undefined)
+  sound.update(screen === 'race' ? race?.v : undefined)
   // Keep polling input even when a menu is static.
   const live = screen === 'race' || screen === 'photo' || (screen === 'garage' && drag)
-  const showcase = (screen === 'home' || screen === 'garage') && !prefs.reduce
-  if (display.dirty || live || (showcase && ms - lastRender >= 50)) {
-    display.draw(delta, ms * 0.001, race, acc / dt, screen === 'garage', screen === 'photo')
-    lastRender = ms
+  if (display.dirty || live) {
+    display.draw(live ? delta : 0, ms * 0.001, race, acc / dt, screen === 'garage', screen === 'photo')
   }
   requestAnimationFrame(frame)
 }

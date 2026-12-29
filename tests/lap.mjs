@@ -4,8 +4,7 @@ import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { launch } from './launch.mjs'
 const branches = process.argv.includes('branches')
-const change = process.argv.includes('strategy')
-const inputs = recordLap(branches, change)
+const inputs = recordLap(branches)
 const b = await launch()
 try {
   const page = await b.newPage({ viewport: { width: 720, height: 420 } })
@@ -23,7 +22,7 @@ try {
   )
   await page.goto(pathToFileURL('dist/驭境巡航.html').href)
   const result = await page.evaluate(
-    async ({ inputs, change }) => {
+    async ({ inputs }) => {
       for (let i = 0; i < 100 && !window.frameQueue.length; i++)
         await new Promise((resolve) => setTimeout(resolve, 50))
       const frame = (ms) => window.frameQueue.splice(0).forEach((cb) => cb(ms))
@@ -40,22 +39,13 @@ try {
       click('pause')
       if (document.querySelector('.summary').innerText !== plan) throw Error('Changed restart schedule')
       click('resume')
-      const press = (code) => {
-        for (const type of ['keydown', 'keyup'])
-          window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }))
-      }
-      if (change) {
-        press('KeyF')
-        press('Digit4')
-      }
       const start = Math.ceil(performance.now())
       frame(start)
       let held = []
       const routes = new Set(),
         events = new Set(),
         items = new Set()
-      let depth = 0,
-        stopped = 0
+      let depth = 0
       const weather = new Set()
       const send = (code, down) =>
         window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true }))
@@ -65,7 +55,6 @@ try {
         keys.filter((k) => !held.includes(k)).forEach((k) => send(k, true))
         held = keys
         frame(start + 100 * (i + 1))
-        if (document.querySelector('.center')?.textContent.includes('换胎')) stopped++
         const current = document.querySelector('.conditions b')?.textContent
         if (current) weather.add(current)
         const nav = document.querySelector('.navigation')?.innerText ?? ''
@@ -135,25 +124,18 @@ try {
         events: [...events],
         items: [...items],
         depth,
-        stopped,
         weather: [...weather],
       }
     },
-    { inputs, change },
+    { inputs },
   )
   console.log(result.verdict, result.routes, result.ghost, result.isolated, errors)
   assert.match(result.verdict, /个人最佳/)
   assert.match(result.board, /Aster S1/)
-  if (change) {
-    assert.match(result.verdict, /半雨胎/)
-    assert.match(result.verdict, /换胎 1 次 · 3 秒/)
-    assert.equal(result.stopped, 30)
-    assert.deepEqual(result.weather, ['晴天', '阴天'])
-  }
+  assert.deepEqual(result.weather, ['晴天', '阴天'])
   assert(result.ghost && result.isolated)
   assert.match(result.log, /天气.*阴天/)
   assert.match(result.log, /分段累计/)
-  if (change) assert.match(result.log, /半雨胎/)
   assert(result.depth >= 6)
   assert.deepEqual(new Set(result.items), new Set(['加速带', '弹跳台']))
   if (branches) {
@@ -170,9 +152,9 @@ try {
   assert.equal(stored.board[key][0].seed, seed)
   const log = await page.evaluate(key => {
     const run = JSON.parse(localStorage.getItem('cruise-horizon.v1.ghost.terrain.' + key))
-    return [run.seed, run.eventVersion, run.sectors.length, run.tires.length, run.events.length, run.clip]
+    return [run.seed, run.eventVersion, run.sectors.length, 'tires' in run, run.events.length, run.clip]
   }, key)
-  assert.deepEqual(log, [seed, eventVersion, 3, change ? 2 : 1, branches ? 2 : 3, [20, 80]])
+  assert.deepEqual(log, [seed, eventVersion, 3, false, branches ? 2 : 3, [20, 80]])
   console.log('One full lap · results, ghost, leaderboard and unlock persisted')
 } finally {
   await b.close()

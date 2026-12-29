@@ -2,7 +2,6 @@ import {
   settings,
   cars,
   defaultTune,
-  parts,
   liveryXP,
   maps,
   raceModes,
@@ -210,7 +209,6 @@ export function normalizeTune(t: Tune) {
   if (prefs.demo) return t
   const gates = {
     paint: liveryXP,
-    tire: parts,
     rim: [0, 120, 320],
     light: [0, 120, 250],
     sticker: [0, 100, 260],

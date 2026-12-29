@@ -1,6 +1,5 @@
 import { clamp, damp, lerp, wrap, angle, type Car, type Tune } from './data'
-import { Course, surfaces, type RoutePoint } from './course'
-import { Tires } from './tires'
+import { Course, surfaces, surfaceGrip, type RoutePoint } from './course'
 import type { Controls } from './input'
 import { dt, type Pose } from './motion'
 export { dt, interpolate, type Pose } from './motion'
@@ -56,8 +55,6 @@ export class Vehicle {
   power = 1
   lockedSurface = -1
   nitro = false
-  tires = new Tires()
-  tireWear = true
   jumpOffset = 0
   jumpVelocity = 0
   jumpTime = 0
@@ -67,9 +64,6 @@ export class Vehicle {
     let peak = 0
     for (const w of this.wheels) peak = Math.max(peak, Math.abs(w.slip) + Math.abs(w.alpha))
     return peak
-  }
-  get tire() {
-    return this.tune.tire
   }
   get moisture() {
     if (this.wheels[0].load > 0) return this.wheels.reduce((sum, wheel) => sum + wheel.water, 0) / 4
@@ -83,11 +77,7 @@ export class Vehicle {
     const base = this.lockedSurface >= 0 ? this.lockedSurface : this.road.substrate(s, d)
     const mat = surfaces[base]
     const water = this.road.moisture(s, d, base)
-    return mat.lat * this.terrainGrip(base, water) * this.tires.grip(water, this.speed, base)
-  }
-  private terrainGrip(base: number, water: number) {
-    const grip = surfaces[base].grip[this.tire]
-    return base === 0 ? lerp(grip, surfaces[1].grip[this.tire], water) : grip
+    return mat.lat * surfaceGrip(base, water, this.speed)
   }
   speedLimit = Infinity
   get depth() {
@@ -255,7 +245,7 @@ export class Vehicle {
       longGrade = p.grade * Math.cos(delta),
       sideGrade = p.grade * Math.sin(-delta)
     // Hill-start assistance fades out at road speed. A two-wheel-drive car
-    // on street tires must still be able to restart on steep ice or mud.
+    // must still be able to restart on steep ice or mud.
     const uphill = longGrade * (reverse ? -1 : 1) > 0
     const assist = uphill ? 0.82 * clamp(this.gas * 3) * clamp((11 - v) / 7) : 0
     const aero = v * v * (0.18 + t.aero * 0.0078)
@@ -320,10 +310,9 @@ export class Vehicle {
         staticLoad * 2.6,
       )
       const mu =
-        this.terrainGrip(ground, water) *
-        this.tires.grip(water, v, ground) *
+        surfaceGrip(ground, water, v) *
         (1 + packed) *
-        (1 - road.stormIce * (this.tire === 2 ? 0.4 : 1)) *
+        (1 - road.stormIce) *
         (1 - 0.085 * (w.load / staticLoad - 1))
       w.grip = mu * mat.mu
       cornerGrip += mu * mat.lat * 0.25
@@ -367,19 +356,6 @@ export class Vehicle {
         w.omega = clamp(w.omega, rolling - tolerance, rolling + tolerance)
       }
       w.slip = (w.omega * r - vx) / divisor
-      if (this.tireWear && travel > 0) {
-        const slip = clamp((Math.abs(w.slip) - 0.055) * 3.2)
-        const scrub = clamp((Math.abs(w.alpha) - 0.055) * 3.8)
-        const stress =
-          (1 +
-            2.3 * slip +
-            2.7 * scrub +
-            this.brake ** 2 * 0.75 +
-            (w.locked ? 2 : 0) +
-            (this.nitro ? 0.34 : 0)) *
-          (w.load / staticLoad) ** 1.25
-        this.tires.scrub(travel / 4, water, ground, stress)
-      }
       let tx = w.locked ? -cap * clamp(vx / 2, -1, 1) : traction
       let ty = -w.load * mu * mat.lat * Math.tanh(w.alpha * 10.8)
       if (w.locked) ty *= 0.25

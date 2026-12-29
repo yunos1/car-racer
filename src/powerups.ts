@@ -45,7 +45,6 @@ export class Powerups {
   }
   use(pack = this.player) {
     const r = this.r
-    if ((this.driver(pack)?.pit ?? r.strategy.pit).active) return
     if (pack.item < 0 || r.end || r.countdown > 0) return
     if (pack.item === 0) {
       pack.protected = true
@@ -77,7 +76,6 @@ export class Powerups {
         // Pick once on crossing, measured from the chosen road's centre.
         const path = ai?.path ?? r.v.point.path
         const offset = (ai?.d ?? r.v.point.d) - r.road.lane(s, path)
-        if ((this.driver(pack)?.pit ?? r.strategy.pit).active) return
     if (pack.item < 0) {
           pack.item = clamp(Math.round(offset / laneOffset) + 1, 0, 2)
           pack.readyAt = r.time + 0.8 + pack.slot * 0.35

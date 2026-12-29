@@ -1,7 +1,8 @@
 import * as T from 'three'
-import { add, batch, cyl, mat, tau } from './art'
+import { add, batchSteps, cyl, mat, tau } from './art'
 import { rng } from './data'
 import type { Course } from './course'
+import type { HeightField } from './heightfield'
 import { rockGeometry, wilderness } from './biome'
 
 // A fixed waterline intersects the dipped road. The same two-sided surface
@@ -80,12 +81,14 @@ export function waterSurface(id: number) {
   return mesh
 }
 
-export function terrain(group: T.Group, r: Course, quality: number, compact: boolean) {
-  const depth = wilderness(group, r, quality, compact)
+export function* terrain(group: T.Group, r: Course, quality: number, compact: boolean, field?: HeightField) {
+  const depth = yield* wilderness(group, r, quality, compact, field)
   const reefs = new T.Group(),
     random = rng(659 + r.id)
+  const stoneShape = rockGeometry(358)
   const reef = [mat(0x386065), mat(0x34776a), mat(0xa7685c), mat(0x329080)]
   for (let s = 0; s < r.length; s += compact ? 12 : quality ? 3 : 6) {
+    if (s % 72 === 0) yield
     const path = r.section(s)?.j.type === 'dive' ? 'dive' : 'main'
     const d = r.lane(s, path),
       p = r.at(s, d)
@@ -93,7 +96,7 @@ export function terrain(group: T.Group, r: Course, quality: number, compact: boo
     for (const sign of [-1, 1]) {
       const q = r.at(s, d + sign * ((path === 'dive' ? 6 : r.width + 3.4) + random() * 3), path)
       const scale = 1 + random() * 2
-      const stone = add(reefs, rockGeometry(358), reef[0], q.x, q.y - 1.5, q.z)
+      const stone = add(reefs, stoneShape, reef[0], q.x, q.y - 1.5, q.z)
       stone.scale.set(scale * 0.76, scale, scale)
       for (let i = 0; i < 4; i++) {
         const h = 1.8 + random() * 2.3
@@ -112,7 +115,7 @@ export function terrain(group: T.Group, r: Course, quality: number, compact: boo
       }
     }
   }
-  batch(reefs)
+  yield* batchSteps(reefs)
   group.add(reefs)
   return depth
 }

@@ -30,10 +30,9 @@ function surface(
   bump: number,
   hz: number,
   sink: number,
-  grip: number[],
   noise: number,
 ) {
-  return { name, color, mu, lat, roll, water, bump, hz, sink, grip, noise }
+  return { name, color, mu, lat, roll, water, bump, hz, sink, noise }
 }
 export const surfaces = [
   surface(
@@ -46,7 +45,6 @@ export const surfaces = [
     0.0015,
     0.94,
     0,
-    [1, 0.91, 0.77, 0.86, 0.94],
     540,
   ),
   surface(
@@ -59,7 +57,6 @@ export const surfaces = [
     0.002,
     1,
     0,
-    [0.91, 1.15, 0.89, 0.98, 1],
     1450,
   ),
   surface(
@@ -72,7 +69,6 @@ export const surfaces = [
     0.023,
     2.3,
     0.015,
-    [0.81, 0.8, 0.93, 1.1, 1.17],
     880,
   ),
   surface(
@@ -85,7 +81,6 @@ export const surfaces = [
     0.018,
     1.4,
     0.048,
-    [0.71, 0.7, 0.8, 1.19, 1.07],
     370,
   ),
   surface(
@@ -98,7 +93,6 @@ export const surfaces = [
     0.014,
     1.6,
     0.034,
-    [0.75, 0.87, 1.43, 1.04, 1.16],
     1300,
   ),
   surface(
@@ -111,7 +105,6 @@ export const surfaces = [
     0.0005,
     0.6,
     0,
-    [0.78, 0.85, 1.57, 0.94, 1],
     2550,
   ),
   surface(
@@ -124,7 +117,6 @@ export const surfaces = [
     0.036,
     1.86,
     0.059,
-    [0.69, 0.83, 0.89, 1.23, 1.15],
     230,
   ),
   surface(
@@ -137,7 +129,6 @@ export const surfaces = [
     0.006,
     1.3,
     0.012,
-    [0.85, 1.24, 0.95, 1, 1.06],
     2250,
   ),
   surface(
@@ -150,7 +141,6 @@ export const surfaces = [
     0.028,
     1.04,
     0.002,
-    [0.93, 0.86, 0.9, 1.09, 1.05],
     805,
   ),
   surface(
@@ -163,10 +153,9 @@ export const surfaces = [
     0.017,
     1.25,
     0.023,
-    [0.87, 0.97, 0.85, 1.1, 1.17],
     410,
   ),
-  surface('木桥', '#f3d296', 0.89, 0.82, 0.022, 0, 0.011, 9, 0, [1, 1.07, 0.88, 0.91, 0.97], 170),
+  surface('木桥', '#f3d296', 0.89, 0.82, 0.022, 0, 0.011, 9, 0, 170),
   surface(
     '盐壳',
     '#fff2dc',
@@ -177,7 +166,6 @@ export const surfaces = [
     0.006,
     2.65,
     0.004,
-    [1, 0.96, 0.86, 1, 0.97],
     1020,
   ),
   surface(
@@ -190,7 +178,6 @@ export const surfaces = [
     0.004,
     1.1,
     0.01,
-    [0.95, 1.17, 0.98, 1.05, 1.08],
     320,
   ),
   surface(
@@ -203,10 +190,16 @@ export const surfaces = [
     0.009,
     1,
     0.01,
-    [0.94, 1.42, 0.95, 1, 1.03],
     1900,
   ),
 ]
+// Base friction belongs to the road. Both player and rivals lose grip
+// progressively on wet pavement and through standing water.
+export function surfaceGrip(base: number, water: number, speed: number) {
+  const wetLoss = base === 0 ? 0.26 : base === 1 ? 0.12 : 0.06
+  const spray = clamp((water - 0.55) / 0.45) * clamp((speed - 15) / 25)
+  return (1 - wetLoss * water) * (1 - 0.12 * spray)
+}
 export type RoutePoint = {
   x: number
   z: number
@@ -217,8 +210,31 @@ export type RoutePoint = {
   grade: number
   path: Path
 }
+// Cache the ten immutable centerlines only. Every race still owns its
+// weather, shortcuts, tracks, surface water and event state.
+const centerlines = new Map<number, { length: number; points: Vector3[] }>()
+function centerline(id: number, reverse: boolean) {
+  const key = id * 2 + Number(reverse)
+  const cached = centerlines.get(key)
+  if (cached) return cached
+  const curve = new CatmullRomCurve3(
+    maps[id].points.map(([x, z]) => new Vector3(x, 0, z)), true,
+  )
+  curve.arcLengthDivisions = 2048
+  const length = curve.getLength(), n = Math.ceil(length / 2)
+  const points = Array.from({ length: n }, (_, i) => {
+    const u = (reverse ? wrap(-i, n) : i) / n
+    const p = curve.getPointAt(u)
+    p.y = elevation(id, u)
+    return p
+  })
+  const line = { length, points }
+  centerlines.set(key, line)
+  return line
+}
+
 export class Course extends Atmosphere {
-  points: Vector3[] = []
+  readonly points: readonly Vector3[]
   length: number
   step: number
   n: number
@@ -246,24 +262,15 @@ export class Course extends Atmosphere {
     super(weather)
     const m = maps[id]
     this.width = m.width
-    const curve = new CatmullRomCurve3(
-      m.points.map(([x, z]) => new Vector3(x, 0, z)),
-      true,
-    )
-    curve.arcLengthDivisions = 2048
-    this.length = curve.getLength()
+    const line = centerline(id, reverse)
+    this.length = line.length
+    this.points = line.points
     const [a, b] = id === 1 ? [0.302, 0.378] : [0.397, 0.459]
     this.tunnel = (reverse ? [1 - b, 1 - a] : [a, b]).map((t) => t * this.length)
-    this.n = Math.ceil(this.length / 2)
+    this.n = line.points.length
     this.step = this.length / this.n
     this.film = new WaterFilm(this.n, this.step)
     this.junctions = fork ? layout(id, this.n, this.step, reverse) : []
-    for (let i = 0; i < this.n; i++) {
-      const u = (reverse ? wrap(-i, this.n) : i) / this.n
-      const p = curve.getPointAt(u)
-      p.y = elevation(id, u)
-      this.points.push(p)
-    }
     const layouts: [TrackItem['kind'], number, number][] = [
       ['boost', 0.13, 0],
       ['jump', 0.27, 0],

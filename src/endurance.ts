@@ -66,9 +66,7 @@ export class Endurance {
     this.airborne = v.jumping
     const gForce = Math.hypot(v.ax, v.ay) / 9.81
     const vibration = Math.max(...v.wheels.map((w) => Math.abs(w.vel)))
-    const shock = r.strategy.pit.active
-      ? 0
-      : Math.max(0, gForce - 0.68) * 3.8 + Math.max(0, vibration - 0.22) * 3.5
+    const shock = Math.max(0, gForce - 0.68) * 3.8 + Math.max(0, vibration - 0.22) * 3.5
     const impact = (landing ? 4 + Math.min(10, Math.abs(v.side) * 2) : 0) + (hit ? 15 : 0)
     this.cargoShock = clamp(this.cargoShock + (shock * 0.5 - this.cargoShock) * dt * 5)
     this.health = Math.max(0, this.health - shock * dt - impact)

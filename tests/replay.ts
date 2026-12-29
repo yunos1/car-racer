@@ -4,14 +4,13 @@ import { save } from '../src/save'
 import assert from 'node:assert/strict'
 export const replaySeed = 14439
 export const branchSeed = 745
-export function recordLap(branches = false, change = false) {
+export function recordLap(branches = false) {
   save.mode = 0
   save.car = 0
   save.map = 0
   const r = new Race(0, branches ? branchSeed : replaySeed),
     seen = new Set(),
     inputs: string[][] = []
-  if (change) r.strategy.queue(3)
   let steering = 0,
     gas = 0,
     brake = 0
@@ -55,7 +54,6 @@ export function recordLap(branches = false, change = false) {
     console.log('Traversed', ...seen)
     assert.deepEqual(seen, new Set(['main', 'dive', 'cut', 'ridge']))
   }
-  if (change) assert.equal(r.strategy.pit.stops, 1)
   assert(r.end)
   assert(r.penalty < 4)
   return inputs

@@ -3,7 +3,7 @@ import { Race } from '../src/race'
 import { cars, defaultTune, maps, MODE_ACADEMY, MODE_FREE, MODE_KING, MODE_STORM, wrap } from '../src/data'
 import { BED, Course, POOL } from '../src/course'
 import { names, plan, type EventId, type Incident } from '../src/events'
-import { save, tune } from '../src/save'
+import { save } from '../src/save'
 import { dt, empty, Vehicle } from '../src/vehicle'
 import { pilot } from './pilot'
 const found = new Set<EventId>(),
@@ -100,20 +100,12 @@ for (const id of ['yellow', 'safety', 'virtual'] as const) {
   assert.equal(v.speedLimit, Infinity)
 }
 {
-  const { r, e, v } = setup('rain', 0)
-  const tire = tune().tire
+  const { r, e } = setup('rain', 0)
   r.tick(empty)
   assert(r.road.rain && r.road.sky > 0)
-  const fitted = v.tires.compound
-  r.strategy.queue(4)
-  assert.equal(v.tires.compound, fitted)
-  assert.equal(r.strategy.pit.queued, 4)
-  assert.equal(tune().tire, tire)
   r.progress = e.end
   r.tick(empty)
   assert(!r.road.rain)
-  assert.equal(r.strategy.pit.queued, 4)
-  assert.equal(v.tire, tire)
 }
 for (const id of ['pool', 'debris', 'repair'] as const) {
   const { r, e, v } = setup(id, 0)
@@ -279,5 +271,5 @@ for (const clean of [true, false]) {
   assert(wrap(v.point.s - before, r.length) > 10)
 }
 console.log(
-  'Race control, road hazards, tire swap, nitro, lighting, timing, XP and underwater physics OK',
+  'Race control, road hazards, nitro, lighting, timing, XP and underwater physics OK',
 )

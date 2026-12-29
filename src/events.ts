@@ -1,5 +1,4 @@
 import { clamp, clock, MODE_ACADEMY, MODE_FREE, MODE_KNOCKOUT, MODE_STORM, rng, wrap } from './data'
-import { prefs } from './save'
 import type { Patch } from './course'
 import type { Race } from './race'
 import type { Controls } from './input'
@@ -245,7 +244,7 @@ export class Director {
       case 'virtual':
         return '自动控速 54 km/h　' + time + ' s'
       case 'rain':
-        return prefs.keys.service.replace('Key', '') + ' 轮胎策略 · 雨停后仍湿滑'
+        return '雨停后仍湿滑 · 提前制动'
       case 'wind':
         return '向' + side + '吹 · 反向修正'
       case 'charge':
@@ -306,12 +305,6 @@ export class Director {
       { road, v } = r
     for (const e of this.list) {
       if (e.phase === 'waiting' && r.progress >= e.start) {
-        // Do not teleport a stopped car onto the safety-car grid.
-        if (
-          controls.includes(e.id) &&
-          (r.strategy.pit.active || r.rivals.some((ai) => ai.pit.active))
-        )
-          continue
         this.start(e)
       }
       if (e.phase === 'live' && (e.id === 'safety' || e.id === 'virtual') && !this.remaining(e))

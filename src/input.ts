@@ -17,7 +17,7 @@ const aliases: Record<string, Action> = {
 }
 const actions = Object.keys(defaults) as Action[]
 const bindings: Record<number, Action> = {
-  1: 'reset', 11: 'service', 12: 'item', 2: 'flow', 3: 'cam',
+  1: 'reset', 12: 'item', 2: 'flow', 3: 'cam',
   4: 'down', 5: 'up', 9: 'pause', 8: 'tele',
 }
 export class Input {

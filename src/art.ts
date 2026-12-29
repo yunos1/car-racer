@@ -13,6 +13,12 @@ export function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingConte
   t.anisotropy = 4
   return t
 }
+// Create a fresh texture object per scene, while sharing the immutable
+// canvas pixels. Three tracks uploads and disposal by texture source.
+export function sharedTexture(draw: () => T.CanvasTexture) {
+  let source: T.CanvasTexture | undefined
+  return () => (source ??= draw()).clone()
+}
 export function mat(color: T.ColorRepresentation, metalness = 0.08, roughness = 0.64) {
   return new T.MeshStandardMaterial({ color, metalness, roughness, side: T.DoubleSide })
 }
@@ -80,9 +86,14 @@ export function sheet(parent: T.Object3D, m: T.Material, rows: number[][][]) {
 }
 // Static detailing is batched by material so rims and trim need only a few draws.
 export function batch(group: T.Group) {
+  for (const _ of batchSteps(group)) { /* small dynamic groups finish immediately */ }
+}
+export function* batchSteps(group: T.Group) {
+  let count = 0
   const bins = new Map<T.Material, T.BufferGeometry[]>()
   for (const obj of [...group.children]) {
     if (!(obj instanceof T.Mesh) || Array.isArray(obj.material) || obj.userData.dynamic) continue
+    if (++count % 96 === 0) yield
     obj.updateMatrix()
     const geo: T.BufferGeometry = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()
     geo.applyMatrix4(obj.matrix)
@@ -92,6 +103,7 @@ export function batch(group: T.Group) {
     obj.geometry.dispose()
   }
   for (const [m, geos] of bins) {
+    if (geos.length > 64) yield
     const merged = mergeGeometries(geos)
     if (merged) add(group, merged, m)
     for (const g of geos) g.dispose()
@@ -100,7 +112,7 @@ export function batch(group: T.Group) {
 // On a software rasterizer a single draw of the entire circuit costs more
 // than several smaller draws. Partition static meshes once, sharing vertex
 // attributes so Three can skip tiles outside the camera frustum.
-export function tileScenery(root: T.Group) {
+export function* tileScenery(root: T.Group) {
   const meshes: T.Mesh[] = []
   root.traverse(obj => {
     if (obj instanceof T.Mesh && !(obj instanceof T.InstancedMesh) &&
@@ -114,6 +126,7 @@ export function tileScenery(root: T.Group) {
     const end = indices?.length ?? pos.count
     const tiles = new Map<number, { bounds: T.Box3; faces: number[] }>()
     for (let i = 0; i < end; i += 3) {
+      if (i % 30000 === 0) yield
       const a = indices?.[i] ?? i
       const key = Math.floor(pos.getX(a) / 110) * 100 + Math.floor(pos.getZ(a) / 110)
       let tile = tiles.get(key)

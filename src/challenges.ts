@@ -188,8 +188,6 @@ export class Challenges {
     const r = this.r
     const danger = r.rivals.some(
       (ai) =>
-        !ai.pit.active &&
-        !r.strategy.pit.active &&
         Math.abs(ai.s - r.progress) < 12 &&
         Math.abs(ai.d - r.v.point.d) < 7,
     )
@@ -299,7 +297,7 @@ export class Challenges {
           (e.cargoShock > 0.2 ? '减速防震' : '货物平稳')
         )
       return (
-        (e.stage ? stormNames[e.stage] : r.strategy.current) +
+        (e.stage ? stormNames[e.stage] : r.conditions.current) +
         '　·　车况 ' +
         Math.ceil(e.health) +
         '%' +
