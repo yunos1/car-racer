@@ -1,4 +1,4 @@
-import { chromium } from 'playwright'
+import { launch } from './launch.mjs'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 
@@ -7,7 +7,7 @@ const viewport = software ? { width: 960, height: 540 } : { width: 1920, height:
 const samples = software ? 48 : 180
 const args = ['--enable-unsafe-swiftshader']
 if (software) args.push('--use-angle=swiftshader')
-const browser = await chromium.launch({ args })
+const browser = await launch(args)
 try {
   for (const quality of [0, 1, 2]) {
     const page = await browser.newPage({ viewport })

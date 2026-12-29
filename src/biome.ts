@@ -84,13 +84,13 @@ export function rockGeometry(seed: number) {
 
 // The terrain, shore depth atlas, plant roots and exclusion zone for each
 // road use the same triangulation, including the secondary routes.
-export function wilderness(root: T.Group, r: Course, quality: number) {
+export function wilderness(root: T.Group, r: Course, quality: number, compact: boolean) {
   const id = r.id,
     sea = id === 0,
     snow = id === 1,
     desert = id === 2,
     salt = id === 4
-  const n = [230, 352, 448][quality],
+  const n = compact ? 160 : [230, 352, 448][quality],
     size = 1660,
     cell = size / n,
     stride = n + 1
@@ -278,7 +278,7 @@ export function wilderness(root: T.Group, r: Course, quality: number) {
           pos.getY(i + stride) * (1 - u)
     return { y, gap: clearance[i], up: normal.getY(i) }
   }
-  populate(root, r, quality, sample, map)
+  populate(root, r, quality, sample, map, compact)
   return depth
 }
 
@@ -350,7 +350,7 @@ function spray(broad: boolean, snow: boolean) {
   })
 }
 type Ground = (x: number, z: number) => { y: number; gap: number; up: number }
-function populate(root: T.Group, r: Course, quality: number, ground: Ground, grain: T.Texture) {
+function populate(root: T.Group, r: Course, quality: number, ground: Ground, grain: T.Texture, compact: boolean) {
   const rand = rng(919 + 11 * r.id),
     snow = r.id === 1,
     broad = r.id === 3,
@@ -382,7 +382,7 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
     return mesh
   }
   const stem = make(new T.CylinderGeometry(0.004, 0.016, 1, 7), woody, 800, 'Tapered trunks')
-  const sprig = new T.PlaneGeometry(1, 1, 4, 1)
+  const sprig = new T.PlaneGeometry(1, 1, compact ? 1 : 4, 1)
   sprig.translate(0.5, 0, 0)
   const position = sprig.getAttribute('position')
   for (let i = 0; i < position.count; i++) {
@@ -394,7 +394,7 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
   const stones = make(rockGeometry(r.id + 218), rockMat, 1200, 'Scree')
   const grass = new T.BufferGeometry(),
     blades = []
-  for (let k = 0; k < 16; k++) {
+  for (let k = 0; k < (compact ? 5 : 16); k++) {
     const a = rand() * tau,
       x = rand() - 0.5,
       z = rand() - 0.5
@@ -439,7 +439,7 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
   function tree(x: number, y: number, z: number, height: number, distant: boolean) {
     const h = height,
       light = (0.56 + rand() * 0.55) * (snow ? 0.82 : 0.73)
-    const layers = distant ? 5 : quality === 0 ? 7 : quality === 1 ? 10 : 13
+    const layers = compact ? 4 : distant ? 5 : quality === 0 ? 7 : quality === 1 ? 10 : 13
     const count = broad ? 6 : distant ? 4 : 5
     if (sprays.count + layers * count >= sprays.instanceMatrix.count) return
     instance(stem, x, y + h * 0.43, z, h, h * 1.1, h, rand() * tau, 0, 0, light)
@@ -470,7 +470,7 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
       }
     }
   }
-  const spacing = quality ? 4.8 : 8
+  const spacing = compact ? 12 : quality ? 4.8 : 8
   for (let s = 0; s < r.length; s += spacing)
     for (const side of [-1, 1]) {
       const p = r.at(s, side * (r.width + 9 + rand() * 8), 'main')
@@ -522,7 +522,7 @@ function populate(root: T.Group, r: Course, quality: number, ground: Ground, gra
   const mark = (level: number) => {
     for (const mesh of foliage) (mesh.userData.detailCounts ??= [])[level] = mesh.count
   }
-  const distant = quality ? 3800 : 1300
+  const distant = compact ? 320 : quality ? 3800 : 1300
   for (let k = 0; k < distant; k++) {
     if (k === 0) mark(2)
     if (k === Math.floor(distant / 3)) mark(1)

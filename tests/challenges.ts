@@ -1,4 +1,3 @@
-import R from '@dimforge/rapier3d-compat'
 import assert from 'node:assert/strict'
 import { Race } from '../src/race'
 import { save, normalize, trackKey, submit } from '../src/save'
@@ -25,7 +24,6 @@ Object.defineProperty(globalThis, 'localStorage', {
     },
   },
 })
-await R.init()
 function race(mode: number, map = 0, reverse = false) {
   Object.assign(save, { mode, map, reverse, weather: maps[map].weathers[0], car: 0, level: 1 })
   normalize()
@@ -41,7 +39,6 @@ function race(mode: number, map = 0, reverse = false) {
   r.time = 30
   r.rules.tick()
   assert(r.end && r.failure && r.place === 4)
-  r.v.dispose()
   const w = race(MODE_KNOCKOUT)
   w.progress = 150
   for (const time of [30, 55, 80]) {
@@ -53,7 +50,6 @@ function race(mode: number, map = 0, reverse = false) {
   }
   w.settle()
   assert.equal(w.medal, '淘汰赛冠军')
-  w.v.dispose()
 }
 {
   const r = race(MODE_CLOCK)
@@ -71,11 +67,9 @@ function race(mode: number, map = 0, reverse = false) {
   assert(Math.abs(c.remaining - (35 - 4 * dt)) < 1e-5)
   r.reset()
   assert(c.remaining < 32)
-  r.v.dispose()
   const idle = race(MODE_CLOCK)
   for (let i = 0; i < 3700; i++) idle.tick(empty)
   assert(idle.end && idle.failure)
-  idle.v.dispose()
 }
 {
   const r = race(MODE_DRIFT)
@@ -99,7 +93,6 @@ function race(mode: number, map = 0, reverse = false) {
   r.contact(1, 'hit')
   r.rules.tick()
   assert.equal(r.rules.score, b)
-  r.v.dispose()
   for (let score = 1; score <= 12; score++) submit({ score, time: score, medal: '', name: '' })
   assert.equal(save.board[trackKey()].length, 10)
   assert.equal(save.board[trackKey()][0].score, 12)
@@ -108,12 +101,10 @@ function race(mode: number, map = 0, reverse = false) {
   const r = race(MODE_ESCAPE)
   for (let i = 0; i < 120 * 13 && !r.end; i++) r.tick(empty)
   assert(r.end && r.failure, 'stationary driver should be trapped')
-  r.v.dispose()
   const runaway = race(MODE_ESCAPE)
   runaway.progress = 140
   for (let i = 0; i < 605; i++) runaway.rules.tick()
   assert(runaway.end && !runaway.failure)
-  runaway.v.dispose()
 }
 {
   const r = race(MODE_ITEMS)
@@ -142,7 +133,6 @@ function race(mode: number, map = 0, reverse = false) {
   assert.equal(ai.used, 1)
   assert.equal(powers.player.used, 3)
   assert.equal(r.laps, 2)
-  r.v.dispose()
 }
 {
   const r = race(MODE_STUNT)
@@ -158,7 +148,6 @@ function race(mode: number, map = 0, reverse = false) {
   r.v.speed = 20
   r.rules.tick()
   assert.equal(r.rules.score, 1125)
-  r.v.dispose()
 }
 for (const wins of [
   [true, true],
@@ -177,15 +166,14 @@ for (const wins of [
     if (!r.end) assert(r.countdown > 2)
   }
   assert(r.end && !!r.failure === !wins.at(-1))
-  r.v.dispose()
 }
 {
   const r = race(MODE_STORM)
-  r.time = 71
+  r.time = 91
   r.tick(empty)
   assert.equal(r.road.weather, 3)
   assert(r.road.stormIce > 0)
-  r.time = 145
+  r.time = 181
   r.progress = r.road.length * 0.6
   r.tick(empty)
   assert.equal(r.rules.endurance!.stage, 4)
@@ -194,7 +182,6 @@ for (const wins of [
   r.contact(1, 'hit')
   r.tick(empty)
   assert(r.end && !r.failure)
-  r.v.dispose()
 }
 {
   const r = race(MODE_CARGO)
@@ -207,7 +194,6 @@ for (const wins of [
   r.time = cargo.deadline + 1
   r.tick(empty)
   assert(r.end && r.failure)
-  r.v.dispose()
 }
 {
   const r = race(MODE_CLOCK)
@@ -227,7 +213,6 @@ for (const wins of [
   r.progress += r.road.length
   r.trackItems(r.progress - 0.2)
   assert.equal(hits, 2)
-  r.v.dispose()
 }
 {
   const r = race(MODE_CLOCK)
@@ -240,7 +225,6 @@ for (const wins of [
     const bonus = (r.v.depth > 0.1 ? 12 : 8) * (i === c.gates.length ? 0.8 : 1)
     assert(Math.abs(c.remaining - before + dt - bonus) < 1e-6)
   }
-  r.v.dispose()
 }
 console.log('best of three, storm stages, cargo timers OK')
 console.log('escape, capture, 3 power-ups, AI and stunt combo OK')
@@ -279,7 +263,6 @@ export async function simulate(modes: number[]) {
         const xp = save.xp
         r.settle()
         assert.equal(save.xp, xp)
-        r.v.dispose()
       }
 }
 if (process.argv.includes('drive'))

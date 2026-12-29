@@ -1,9 +1,7 @@
-import R from '@dimforge/rapier3d-compat'
 import { Race } from '../src/race'
 import { pilot } from './pilot'
 import { save } from '../src/save'
 import assert from 'node:assert/strict'
-await R.init()
 export const replaySeed = 14439
 export const branchSeed = 745
 export function recordLap(branches = false, change = false) {
@@ -60,7 +58,6 @@ export function recordLap(branches = false, change = false) {
   if (change) assert.equal(r.strategy.pit.stops, 1)
   assert(r.end)
   assert(r.penalty < 4)
-  r.v.dispose()
   return inputs
 }
 if (process.argv[1]?.endsWith('replay.ts')) recordLap(process.argv.includes('branches'))

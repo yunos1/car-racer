@@ -1,4 +1,3 @@
-import R from '@dimforge/rapier3d-compat'
 import assert from 'node:assert/strict'
 import { Race, ghostFrame } from '../src/race'
 import { save, prefs, tune, loadGhost, trackKey } from '../src/save'
@@ -12,7 +11,6 @@ Object.assign(globalThis, {
     getItem: (k: string) => storage.get(k),
   },
 })
-await R.init()
 const issues: string[] = []
 for (const mode of [0, 1, 2, 3, 4, MODE_KING, MODE_ACADEMY]) {
   for (let id = 0; id < (mode === MODE_ACADEMY ? 3 : 5); id++) {
@@ -63,7 +61,7 @@ for (const mode of [0, 1, 2, 3, 4, MODE_KING, MODE_ACADEMY]) {
     race.settle()
     assert.equal(save.xp, xp)
     if (mode < 4) assert.equal(race.sectors.length, race.laps * 3)
-    if (mode === 1) assert.equal(race.transition, 2)
+    if (mode === 1) assert.equal(race.transition, 1)
     if (mode === 3) assert(drafted && race.energy > 0 && race.energy < 50)
     if (mode === 4) assert.equal(race.visits.size, 3)
     if (mode === MODE_KING) assert.equal(race.laps, 2)
@@ -72,7 +70,6 @@ for (const mode of [0, 1, 2, 3, 4, MODE_KING, MODE_ACADEMY]) {
       assert(ghostFrame(loadGhost(race.key)!.frames, 1))
       assert(save.board[trackKey(race.seed)][0].time > 0)
     }
-    v.dispose()
   }
 }
 console.log('issues', issues, 'xp', save.xp, 'lessons', save.lessons)

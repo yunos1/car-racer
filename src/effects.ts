@@ -215,7 +215,7 @@ export class Effects {
       }
       a.needsUpdate = true
     }
-    const slip = Math.max(...v.wheels.map((w) => Math.abs(w.slip) + Math.abs(w.alpha)))
+    const slip = v.skid
     const distance = this.previous ? Math.hypot(p.x - this.previous.x, p.z - this.previous.z) : 0
     if (!this.previous || distance > 4) this.previous = p
     if (distance > 0.33 && distance <= 4 && v.speed > 1) {

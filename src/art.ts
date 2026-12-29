@@ -97,6 +97,49 @@ export function batch(group: T.Group) {
     for (const g of geos) g.dispose()
   }
 }
+// On a software rasterizer a single draw of the entire circuit costs more
+// than several smaller draws. Partition static meshes once, sharing vertex
+// attributes so Three can skip tiles outside the camera frustum.
+export function tileScenery(root: T.Group) {
+  const meshes: T.Mesh[] = []
+  root.traverse(obj => {
+    if (obj instanceof T.Mesh && !(obj instanceof T.InstancedMesh) &&
+        obj.geometry.attributes.position.count > 5000) meshes.push(obj)
+  })
+  const point = new T.Vector3()
+  for (const mesh of meshes) {
+    const source = mesh.geometry
+    const pos = source.getAttribute('position')
+    const indices = source.index?.array
+    const end = indices?.length ?? pos.count
+    const tiles = new Map<number, { bounds: T.Box3; faces: number[] }>()
+    for (let i = 0; i < end; i += 3) {
+      const a = indices?.[i] ?? i
+      const key = Math.floor(pos.getX(a) / 110) * 100 + Math.floor(pos.getZ(a) / 110)
+      let tile = tiles.get(key)
+      if (!tile) {
+        tile = { bounds: new T.Box3(), faces: [] }
+        tiles.set(key, tile)
+      }
+      for (let j = i; j < i + 3; j++) {
+        const index = indices?.[j] ?? j
+        tile.faces.push(index)
+        tile.bounds.expandByPoint(point.fromBufferAttribute(pos, index))
+      }
+    }
+    if (tiles.size <= 1) continue
+    for (const { bounds, faces } of tiles.values()) {
+      const geo = new T.BufferGeometry()
+      for (const [key, attr] of Object.entries(source.attributes)) geo.setAttribute(key, attr)
+      geo.setIndex(faces)
+      geo.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
+      const part = mesh.clone(false)
+      part.geometry = geo
+      mesh.parent!.add(part)
+    }
+    mesh.removeFromParent()
+  }
+}
 export function dispose(group: T.Object3D) {
   const mats = new Set<T.Material>()
   group.traverse((obj) => {

@@ -1,4 +1,3 @@
-import R from '@dimforge/rapier3d-compat'
 import assert from 'node:assert/strict'
 import { cars, defaultTune, wrap } from '../src/data'
 import { Vehicle, dt } from '../src/vehicle'
@@ -6,7 +5,6 @@ import { Course } from '../src/course'
 import { pilot } from './pilot'
 import type { Path } from '../src/routes'
 
-await R.init()
 let failures = 0
 for (let id = 0; id < 5; id++)
   for (const reverse of [false, true]) {
@@ -62,7 +60,6 @@ for (let id = 0; id < 5; id++)
             ].join(' '),
       )
       if (!ok) failures++
-      v.dispose()
       r.ruts.clear()
     }
   }

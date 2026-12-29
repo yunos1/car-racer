@@ -1,6 +1,6 @@
 {
   "name": "cruise-horizon",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,14 +8,15 @@
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node scripts/tests.mjs",
-    "test:soak": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx tests/soak.ts",
-    "test:modes": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx tests/challenges.ts drive",
+    "test:soak": "node --import tsx tests/soak.ts",
+    "test:modes": "node --import tsx tests/challenges.ts drive",
     "test:browser": "node tests/browser.mjs",
-    "test:lap": "TSX_TSCONFIG_PATH=tsconfig.test.json node --import tsx tests/lap.mjs",
-    "ci": "npm audit --audit-level=high && npm run build && npm test"
+    "test:lap": "node --import tsx tests/lap.mjs",
+    "ci": "npm audit --audit-level=high && npm run build && npm test",
+    "test:responsiveness": "node tests/responsiveness.mjs",
+    "test:startup": "node tests/startup.mjs"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "0.17.3",
     "three": "0.180.0"
   },
   "devDependencies": {

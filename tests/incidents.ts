@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { Race } from '../src/race'
 import { cars, defaultTune, maps, MODE_ACADEMY, MODE_FREE, MODE_KING, MODE_STORM, wrap } from '../src/data'
 import { BED, Course, POOL } from '../src/course'
@@ -7,7 +6,6 @@ import { names, plan, type EventId, type Incident } from '../src/events'
 import { save, tune } from '../src/save'
 import { dt, empty, Vehicle } from '../src/vehicle'
 import { pilot } from './pilot'
-await R.init()
 const found = new Set<EventId>(),
   counts = new Set<number>()
 let plans = 0
@@ -49,7 +47,6 @@ for (let mode = 0; mode <= MODE_ACADEMY; mode++) {
           }
         }
       }
-      race.v.dispose()
     }
 }
 assert.deepEqual([...counts].sort(), [1, 2, 3])
@@ -101,7 +98,6 @@ for (const id of ['yellow', 'safety', 'virtual'] as const) {
   assert.equal(e.phase, 'done')
   r.tick(empty)
   assert.equal(v.speedLimit, Infinity)
-  v.dispose()
 }
 {
   const { r, e, v } = setup('rain', 0)
@@ -118,7 +114,6 @@ for (const id of ['yellow', 'safety', 'virtual'] as const) {
   assert(!r.road.rain)
   assert.equal(r.strategy.pit.queued, 4)
   assert.equal(v.tire, tire)
-  v.dispose()
 }
 for (const id of ['pool', 'debris', 'repair'] as const) {
   const { r, e, v } = setup(id, 0)
@@ -162,7 +157,6 @@ for (const id of ['pool', 'debris', 'repair'] as const) {
   r.progress = e.end
   r.tick(empty)
   assert.equal(r.road.patches.length, 0)
-  v.dispose()
 }
 for (const id of ['wind', 'sunset', 'outage'] as const) {
   const { r, e, v } = setup(id, 0)
@@ -177,7 +171,6 @@ for (const id of ['wind', 'sunset', 'outage'] as const) {
   r.progress = e.end
   for (let i = 0; i < 20; i++) r.tick(empty)
   assert(!r.road.blackout && !r.road.gust && !r.road.dusk)
-  v.dispose()
 }
 {
   const { r, e, v } = setup('charge', 0)
@@ -199,7 +192,6 @@ for (const id of ['wind', 'sunset', 'outage'] as const) {
     assert.equal(r.nitro < 80, nitro)
   }
   assert(speeds[1] > speeds[0] + 1)
-  v.dispose()
 }
 {
   const { r, e, v } = setup('shortcut', 0)
@@ -223,7 +215,6 @@ for (const id of ['wind', 'sunset', 'outage'] as const) {
   r.reset()
   assert.equal(v.point.path, 'cut')
   assert.equal(r.progress >= at, true)
-  v.dispose()
 }
 for (const win of [false, true]) {
   const { r, e, v } = setup('sprint')
@@ -242,7 +233,6 @@ for (const win of [false, true]) {
   for (let i = 1; i < 4; i++) crossing(11 + i, i, e.end)
   assert.equal(r.events.bonus, win ? 75 : 0)
   assert.equal(r.events.sprintTarget, 10)
-  v.dispose()
 }
 for (const win of [false, true]) {
   const { r, e, v } = setup('bounty')
@@ -252,7 +242,6 @@ for (const win of [false, true]) {
   v.reset(r.progress, 0, 20)
   r.tick(empty)
   assert.equal(r.events.bonus, win ? 90 : 0)
-  v.dispose()
 }
 {
   const { r, e, v } = setup('double', MODE_KING)
@@ -266,7 +255,6 @@ for (const win of [false, true]) {
   const xp = save.xp
   r.settle()
   assert.equal(save.xp, xp)
-  v.dispose()
 }
 for (const clean of [true, false]) {
   const { r, e, v } = setup('clean', 0)
@@ -275,7 +263,6 @@ for (const clean of [true, false]) {
   r.progress = e.end
   r.tick(empty)
   assert.equal(r.events.bonus, clean ? 45 : 0)
-  v.dispose()
 }
 {
   const r = new Course(),
@@ -290,7 +277,6 @@ for (const clean of [true, false]) {
   const before = v.point.s
   for (let i = 0; i < 120; i++) v.step(pilot(v, 20, 'dive'))
   assert(wrap(v.point.s - before, r.length) > 10)
-  v.dispose()
 }
 console.log(
   'Race control, road hazards, tire swap, nitro, lighting, timing, XP and underwater physics OK',

@@ -1,28 +1,25 @@
 import { createServer } from 'vite'
-import { chromium } from 'playwright'
+import { launch, screenshotPath } from './launch.mjs'
 import assert from 'node:assert/strict'
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 4298 }, logLevel: 'error' })
+// Serve the fixture on the same local origin as Vite's modules and HMR.
+server.middlewares.use('/test-scenery', (_request, response) => {
+  response.setHeader('Content-Type', 'text/html; charset=utf-8')
+  response.end('<!doctype html><html lang="zh"><meta charset="utf-8"><body><canvas id="world"></canvas><div id="ui"></div></body></html>')
+})
 await server.listen()
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(m.text().slice(0, 450))
+  if (m.type() === 'error') errors.push(m.text().replace(/token=[^'&\s]+/g, 'token=[redacted]').slice(0, 450))
 })
 try {
   // Use production classes on a test-only page. No debug controls are shipped.
-  await page.route('**/test-scenery', (route) =>
-    route.fulfill({
-      contentType: 'text/html',
-      body: '<!doctype html><html lang="zh"><meta charset="utf-8"><body><canvas id="world"></canvas><div id="ui"></div></body></html>',
-    }),
-  )
   await page.goto(server.resolvedUrls.local[0] + 'test-scenery')
   await page.evaluate(async () => {
-    const R = await import('/tests/browser-engine.ts')
-    await R.default.init()
     await Promise.all([import('/src/style.css'), import('/src/panels.css')])
     const { Race } = await import('/src/race.ts'),
       { Renderer } = await import('/src/render.ts')
@@ -122,7 +119,6 @@ try {
       weather = 0,
       ghost = false,
     }) => {
-      race?.v.dispose()
       Object.assign(save, { map, mode, reverse, car: 0, hour, weather })
       prefs.view = view
       prefs.quality = quality
@@ -146,7 +142,10 @@ try {
       if (incident === 'rain') r.sky = 0.94
       if (incident === 'sunset') r.dusk = 1
       if (ghost) race.ghostData = Array(105).fill([0, 300, -1200, 0, 0, 0])
+      // Exercise full manual quality even when Chromium uses software WebGL.
+      prefs.adaptive = false
       renderer.build(r, race)
+      prefs.adaptive = true
       renderer.rig.last = -1
       hud()
       for (let i = 0; i < 8; i++) renderer.draw(0.016, 1 + i * 0.016, race, 0.9)
@@ -212,7 +211,7 @@ try {
   })
   const run = async (name, options) => {
     const result = await page.evaluate((o) => window.sceneCase(o), options)
-    await page.screenshot({ path: '/tmp/ch-' + name + '.jpg', quality: 92 })
+    await page.screenshot({ path: screenshotPath(name), quality: 92 })
     console.log(
       name,
       result.rgb,

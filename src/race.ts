@@ -247,6 +247,9 @@ export class Race {
     return this.time < this.displayUntil ? this.message : ''
   }
   say(text: string, duration = 2.3) {
+    if (prefs.captions && !this.notice) this.alert(text, duration)
+  }
+  alert(text: string, duration = 1.5) {
     this.message = text
     this.displayUntil = this.time + duration
   }
@@ -254,7 +257,6 @@ export class Race {
     if (prefs.rhythm && this.flow >= 99.99 && !this.boost) {
       this.flow = 0
       this.boost = 8
-      this.say('行云节奏 · 悬挂自适应')
     }
   }
   reset() {
@@ -264,7 +266,7 @@ export class Race {
     this.v.reset(s, this.road.lane(s, this.v.point.path))
     if (this.mode !== MODE_FREE) {
       if (this.mode !== MODE_CLOCK) this.penalty += 3
-      this.say(
+      this.alert(
         this.mode === MODE_CLOCK
           ? '回到赛道　−3 秒'
           : '回到赛道　+3 秒' + (this.rules.endurance ? '　−5%' : ''),
@@ -281,9 +283,9 @@ export class Race {
       return
     }
     this.damage = clamp(this.damage + cost * 0.035, 0, 0.18)
-    if (this.mode === MODE_CLOCK) return this.say(reason + '　−3 秒')
+    if (this.mode === MODE_CLOCK) return this.alert(reason + '　−3 秒')
     if (this.mode !== MODE_FREE) this.penalty += cost
-    this.say(reason + (this.mode === MODE_FREE ? '' : '　+' + cost + ' 秒'))
+    if (this.mode !== MODE_FREE) this.alert(reason + '　+' + cost + ' 秒')
   }
   service() {
     this.damage = 0
@@ -446,17 +448,7 @@ export class Race {
         }
         this.placeRival(ai)
         ai.hit = 0.15
-        const vel = v.body.linvel(),
-          f = clamp(1 - speed * 0.013, 0.65, 0.96)
-        v.body.setLinvel(
-          {
-            x: vel.x * f - Math.cos(v.pose.h) * side * 0.72,
-            y: 0,
-            z: vel.z * f - Math.sin(v.pose.h) * side * 0.72,
-          },
-          true,
-        )
-        v.body.setAngvel({ x: 0, y: side * 0.24, z: 0 }, true)
+        v.bump(side, speed)
         v.wheels[dd > 0 ? 1 : 0].vel = -0.31
         if (speed > 3 && this.time > this.lastHit) {
           this.contact(1.5, '车辆接触')
@@ -499,7 +491,6 @@ export class Race {
           const p = this.road.at(ahead, clamp(v.point.d, lo + 1.1, hi - 1.1), v.point.path)
           v.point = p
           v.prev = v.pose = { ...v.pose, x: p.x, y: p.y, z: p.z }
-          v.body.setTranslation({ x: p.x, y: 0, z: p.z }, true)
           v.limitSpeed(Math.min(12.5, v.speed))
           this.progress = ahead
         }
@@ -580,12 +571,8 @@ export class Race {
         if ((this.itemLaps.get(item.s) ?? -1) >= lap) continue
         this.itemLaps.set(item.s, lap)
         if (Math.abs(this.v.point.d - item.d) > item.width * 0.5) continue
-        if (item.kind === 'boost') {
-          this.v.applyBoost(item.power)
-          this.say('加速带　速度提升')
-        } else if (this.v.triggerJump(7.2)) {
-          this.say('弹跳台　起飞')
-        }
+        if (item.kind === 'boost') this.v.applyBoost(item.power)
+        else this.v.triggerJump(7.2)
         this.achievements.recordItem(this.v.lastJumpAirTime)
       }
     }
@@ -631,7 +618,6 @@ export class Race {
       v.nitro = false
       v.prev = v.pose
       v.impact = 0
-      if (!pit.active) this.say('换上' + v.tires.spec.name + ' · 恢复竞速')
     } else if (this.mode !== MODE_ACADEMY) {
       v.nitro =
         !!input.nitro &&

@@ -1,11 +1,12 @@
+import { eventVersion } from '../src/schedule.ts'
 import { recordLap, replaySeed, branchSeed } from './replay.ts'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
-import { chromium } from 'playwright'
+import { launch } from './launch.mjs'
 const branches = process.argv.includes('branches')
 const change = process.argv.includes('strategy')
 const inputs = recordLap(branches, change)
-const b = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const b = await launch()
 try {
   const page = await b.newPage({ viewport: { width: 720, height: 420 } })
   const errors = []
@@ -147,10 +148,10 @@ try {
     assert.match(result.verdict, /半雨胎/)
     assert.match(result.verdict, /换胎 1 次 · 3 秒/)
     assert.equal(result.stopped, 30)
-    assert(result.weather.includes('小雨') && result.weather.includes('雨后湿地'))
+    assert.deepEqual(result.weather, ['晴天', '阴天'])
   }
   assert(result.ghost && result.isolated)
-  assert.match(result.log, /天气.*小雨/)
+  assert.match(result.log, /天气.*阴天/)
   assert.match(result.log, /分段累计/)
   if (change) assert.match(result.log, /半雨胎/)
   assert(result.depth >= 6)
@@ -165,13 +166,13 @@ try {
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('cruise-horizon.v1')))
   assert(stored.xp >= 180)
   const seed = branches ? branchSeed : replaySeed
-  const key = '0.0.0.0.1.1.v1.' + seed
+  const key = '0.0.0.0.1.1.v' + eventVersion + '.' + seed
   assert.equal(stored.board[key][0].seed, seed)
   const log = await page.evaluate(key => {
     const run = JSON.parse(localStorage.getItem('cruise-horizon.v1.ghost.terrain.' + key))
     return [run.seed, run.eventVersion, run.sectors.length, run.tires.length, run.events.length, run.clip]
   }, key)
-  assert.deepEqual(log, [seed, 1, 3, change ? 2 : 1, branches ? 2 : 3, [20, 80]])
+  assert.deepEqual(log, [seed, eventVersion, 3, change ? 2 : 1, branches ? 2 : 3, [20, 80]])
   console.log('One full lap · results, ghost, leaderboard and unlock persisted')
 } finally {
   await b.close()

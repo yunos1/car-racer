@@ -25,6 +25,20 @@ export const swatch = (id: number) =>
         '#507cff',
       ][id]
     : surfaces[id].color
+// Only the moving markers need the full map refresh rate. Redraw the road
+// on a gate/obstacle change, and periodically while wheel tracks are drying.
+type BaseMap = {
+  road: Course
+  canvas: HTMLCanvasElement
+  colors: boolean
+  open: boolean
+  patches: Course['patches']
+  wet: number
+  updated: number
+  X: (x: number) => number
+  Z: (z: number) => number
+}
+const baseMaps = new WeakMap<HTMLCanvasElement, BaseMap>()
 export function route(
   canvas: HTMLCanvasElement,
   road: Course,
@@ -32,20 +46,37 @@ export function route(
   previewMode = 0,
   replay?: { x: number; z: number; h: number },
 ) {
-  const c = canvas.getContext('2d')!,
+  let c = canvas.getContext('2d')!,
     w = canvas.width,
     h = canvas.height
   c.clearRect(0, 0, w, h)
-  const pts = road.points,
-    x = pts.map((p) => p.x),
-    z = pts.map((p) => p.z)
-  const x0 = Math.min(...x),
-    z0 = Math.min(...z),
-    a = Math.max(...x) - x0,
-    b = Math.max(...z) - z0
-  const scale = Math.min((w - 60) / a, (h - 54) / b)
-  const X = (x: number) => (x - x0 - a / 2) * scale + w / 2,
-    Z = (z: number) => (z - z0 - b / 2) * scale + h / 2
+  const now = performance.now()
+  const base = race && baseMaps.get(canvas)
+  const reusable = base && base.road === road && base.open === road.cutOpen &&
+    base.colors === prefs.colors && base.patches === road.patches &&
+    base.canvas.width === w && base.canvas.height === h &&
+    (!road.wet && !base.wet || now - base.updated < 500)
+  let X: BaseMap['X'], Z: BaseMap['Z']
+  if (reusable) {
+    X = base.X
+    Z = base.Z
+    c.drawImage(base.canvas, 0, 0)
+  } else {
+    const x = road.points.map(p => p.x), z = road.points.map(p => p.z)
+    const x0 = Math.min(...x), z0 = Math.min(...z)
+    const a = Math.max(...x) - x0, b = Math.max(...z) - z0
+    const scale = Math.min((w - 60) / a, (h - 54) / b)
+    X = x => (x - x0 - a / 2) * scale + w / 2
+    Z = z => (z - z0 - b / 2) * scale + h / 2
+    if (race) {
+      const layer = base?.canvas ?? document.createElement('canvas')
+      layer.width = w
+      layer.height = h
+      baseMaps.set(canvas, { road, canvas: layer, open: road.cutOpen, colors: prefs.colors,
+        patches: road.patches, wet: road.wet, updated: now, X, Z })
+      c = layer.getContext('2d')!
+    }
+  }
   c.lineCap = 'round'
   c.lineJoin = 'round'
   const mode = race?.mode ?? previewMode
@@ -67,7 +98,7 @@ export function route(
     c.stroke()
   }
   const main = () => 0
-  for (const outline of [true, false]) {
+  if (!reusable) for (const outline of [true, false]) {
     for (let s = 0; s < limit; s += road.step * 3) {
       const t = Math.min(s + road.step * 3, limit)
       segment(s, t, main, outline ? '#071225' : swatch(road.ground(s)), outline ? 13 : race ? 6 : 8)
@@ -94,6 +125,11 @@ export function route(
         )
       }
     }
+  }
+  if (race && !reusable) {
+    const layer = c.canvas
+    c = canvas.getContext('2d')!
+    c.drawImage(layer, 0, 0)
   }
   if (race)
     for (const e of race.events.list) {

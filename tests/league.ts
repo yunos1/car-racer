@@ -1,4 +1,3 @@
-import R from '@dimforge/rapier3d-compat'
 import assert from 'node:assert/strict'
 import { beginSeason, calendar, standings, validSeason, restoreSeason } from '../src/league'
 import { save, normalize, tune } from '../src/save'
@@ -24,7 +23,6 @@ Object.defineProperty(globalThis, 'localStorage', {
     },
   },
 })
-await R.init()
 assert.equal(modes.length, 17)
 assert.equal(descriptions.length, modes.length)
 assert.equal(raceModes.length, 15)
@@ -89,7 +87,6 @@ for (const scenario of ['win', 'dnf', 'drive']) {
     }
     if (scenario === 'dnf' && mode === 3) assert.equal(result.points, 0)
     if (scenario === 'drive') console.log('stage', stage + 1, r.mode, r.time.toFixed(1), result)
-    r.v.dispose()
   }
   if (scenario === 'win') {
     assert.equal(save.championships, 1)

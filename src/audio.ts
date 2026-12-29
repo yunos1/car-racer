@@ -94,9 +94,7 @@ export class Sound {
       mat = surfaces[s],
       speed = clamp(v.speed / 35),
       load = v.gas * (v.shift > 0 ? 0.33 : 1)
-    const slip = clamp(
-      Math.max(...v.wheels.map((w) => Math.abs(w.slip) * 1.7 + Math.abs(w.alpha) * 2)) - 0.15,
-    )
+    const slip = v.drifting ? clamp(v.skid * 1.8 - 0.15) : 0
     for (let i = 0; i < this.engine.length; i++) {
       const f = v.electric ? 110 + v.rpm * 0.047 : (v.rpm / 60) * (v.car.mass > 1800 ? 1.57 : 2)
       fade(this.engine[i].frequency, f * [1, 2.01, 3.02, 0.51][i], 0.032)

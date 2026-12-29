@@ -1,4 +1,3 @@
-import R from '@dimforge/rapier3d-compat'
 import { clamp, damp, lerp, wrap, angle, type Car, type Tune } from './data'
 import { Course, surfaces, type RoutePoint } from './course'
 import { Tires } from './tires'
@@ -26,8 +25,8 @@ function wheel() {
 // The solver integrates motion in the track plane. Each corner has its own vertical
 // suspension state. Road height and pitch are reconstructed in the local tangent frame.
 export class Vehicle {
-  world = new R.World({ x: 0, y: 0, z: 0 })
-  body: R.RigidBody
+  // Only the two scoring challenges use unconstrained lateral motion.
+  drifting = false
   wheels = Array.from({ length: 4 }, wheel)
   point: RoutePoint
   pose!: Pose
@@ -63,6 +62,12 @@ export class Vehicle {
   jumpVelocity = 0
   jumpTime = 0
   lastJumpAirTime = 0
+  get skid() {
+    if (!this.drifting) return 0
+    let peak = 0
+    for (const w of this.wheels) peak = Math.max(peak, Math.abs(w.slip) + Math.abs(w.alpha))
+    return peak
+  }
   get tire() {
     return this.tune.tire
   }
@@ -88,13 +93,9 @@ export class Vehicle {
   get depth() {
     return Math.max(0, -this.point.y)
   }
-  // AI and the physical car obey the same pace limits. Restrict both the
-  // rigid body and the cached velocity used by the next tire solve.
   limitSpeed(max: number) {
     if (this.speed <= max) return
-    const ratio = max / this.speed,
-      vel = this.body.linvel()
-    this.body.setLinvel({ x: vel.x * ratio, y: 0, z: vel.z * ratio }, true)
+    const ratio = max / this.speed
     this.forward *= ratio
     this.side *= ratio
     this.speed = max
@@ -105,39 +106,21 @@ export class Vehicle {
     public car: Car,
     public tune: Tune,
   ) {
-    this.world.timestep = dt
-    this.body = this.world.createRigidBody(
-      R.RigidBodyDesc.dynamic()
-        .enabledTranslations(true, false, true)
-        .enabledRotations(false, true, false)
-        .setCanSleep(false),
-    )
-    this.world.createCollider(
-      R.ColliderDesc.cuboid(car.width / 2, 0.45, car.len / 2)
-        .setMass(car.mass)
-        .setRestitution(0.08),
-      this.body,
-    )
     this.point = road.at(0)
     this.reset(0)
-  }
-  dispose() {
-    this.world.free()
   }
   reset(s: number, d = 0, v = 0) {
     const q = (this.point = this.road.at(s, d))
     const p = q.path === 'main' ? q : this.road.line(s, q.path, d - this.road.lane(s, q.path))
-    this.body.setTranslation({ x: p.x, y: 0, z: p.z }, true)
-    this.body.setRotation({ x: 0, y: -Math.sin(p.h / 2), z: 0, w: Math.cos(p.h / 2) }, true)
-    this.body.setLinvel({ x: v * Math.sin(p.h), y: 0, z: -v * Math.cos(p.h) }, true)
-    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
-    this.speed = this.forward = v
+    this.forward = v
+    this.speed = Math.abs(v)
     this.ax =
       this.ay =
       this.impact =
       this.side =
       this.yaw =
       this.reverseHold =
+      this.steerAngle =
       this.steer =
       this.gas =
       this.brake =
@@ -174,16 +157,18 @@ export class Vehicle {
     return true
   }
   applyBoost(power: number) {
-    const velocity = this.body.linvel(),
-      heading = this.pose.h
-    this.body.setLinvel(
-      {
-        x: velocity.x + Math.sin(heading) * power,
-        y: 0,
-        z: velocity.z - Math.cos(heading) * power,
-      },
-      true,
-    )
+    this.forward += power
+    this.speed = Math.hypot(this.forward, this.side)
+    for (const wheel of this.wheels) wheel.omega += power / this.radius
+    this.limitSpeed(this.speedLimit)
+  }
+  bump(side: number, speed: number) {
+    this.limitSpeed(this.speed * clamp(1 - speed * 0.013, 0.65, 0.96))
+    if (this.drifting) {
+      this.side -= side * 0.72
+      this.yaw = -side * 0.24
+      this.speed = Math.hypot(this.forward, this.side)
+    }
   }
   change(n: number) {
     if (this.shift > 0 || this.electric) return
@@ -199,14 +184,12 @@ export class Vehicle {
       : this.road.ground(this.point.s, this.point.d)
   }
   step(input: Controls) {
-    const { car: c, tune: t, body, road, point: p } = this,
+    const { car: c, tune: t, road, point: p } = this,
       m = c.mass,
       v = this.speed,
       u = this.forward,
       h = this.pose.h
-    const cs = Math.cos(h),
-      sn = Math.sin(h),
-      r = this.radius
+    const r = this.radius
     this.prev = this.pose
     this.impact = 0
     if (this.jumping) {
@@ -221,14 +204,12 @@ export class Vehicle {
     this.wallTimer -= dt
     this.shift -= dt
     this.active = 0
-    const steerRate = input.analog
-      ? 19
-      : Math.sign(input.steer) !== Math.sign(this.steer) || !input.steer
-        ? 10
-        : 5.9
+    // Centre quickly and cross zero within a few ticks on a direction change.
+    const steerRate = !input.steer ? 38 : input.steer * this.steer < 0 ? 36 : input.analog ? 28 : 16
     this.steer = damp(this.steer, input.steer, steerRate * this.sensitivity, dt)
+    if (!input.steer && Math.abs(this.steer) < 0.01) this.steer = 0
     const maxAngle = 0.55 / (1 + 0.0039 * v * v) + 0.016
-    this.steerAngle = this.steer * maxAngle * (0.7 + 0.3 * this.sensitivity) * (2.66 / c.wb)
+    this.steerAngle = this.steer * maxAngle * (0.9 + 0.22 * this.sensitivity) * (2.66 / c.wb)
     // A held brake must come to a full stop before selecting reverse.
     this.reverseHold = input.brake > 0.2 && Math.abs(u) < 0.32 ? this.reverseHold + dt : 0
     if (this.reverseHold > 0.32 && v < 0.8) this.gear = 0
@@ -243,8 +224,10 @@ export class Vehicle {
     this.brake = damp(this.brake, reverse ? input.gas : input.brake, 24, dt)
     const ratio =
       ((this.electric ? (reverse ? -8.4 : 8.4) : gears[this.gear] * c.final) * t.ratio) / 100
-    const driven = this.wheels.filter((_, i) => c.drive === 'AWD' || (c.drive === 'FWD') === i < 2)
-    const shaft = driven.reduce((sum, w) => sum + Math.abs(w.omega), 0) / driven.length
+    const [fl, fr, rl, rr] = this.wheels
+    const frontShaft = (Math.abs(fl.omega) + Math.abs(fr.omega)) / 2
+    const rearShaft = (Math.abs(rl.omega) + Math.abs(rr.omega)) / 2
+    const shaft = c.drive === 'AWD' ? (frontShaft + rearShaft) / 2 : c.drive === 'FWD' ? frontShaft : rearShaft
     const rev = Math.max(Math.abs(u / r), shaft * 0.96) * Math.abs(ratio) * 9.5493
     this.rpm = damp(
       this.rpm,
@@ -287,8 +270,8 @@ export class Vehicle {
       m * g * longGrade * (1 - assist)
     const immersed = clamp(this.depth / 1.5)
     fx -= immersed * m * 0.0029 * u * Math.abs(u)
-    let fy =
-        (1 - immersed) * road.wind * 17 * clamp(v / 8) - m * g * sideGrade - this.side * v * 1.2,
+    const wind = (1 - immersed) * road.wind * 17 * clamp(v / 8)
+    let fy = wind - m * g * sideGrade - this.side * v * 1.55,
       moment = 0
     let cornerGrip = 0
     const aid = this.level === 0 ? 1.25 : this.level === 2 ? 0.7 : 1
@@ -377,6 +360,12 @@ export class Vehicle {
       if (brake && w.omega * vx < 0) w.omega = 0
       if (w.locked) w.omega = 0
       w.omega = clamp(w.omega, -280, 280)
+      // Bound driven-wheel overrun even on ice, including with custom TCS off.
+      if (!this.drifting && !w.locked) {
+        const rolling = vx / r
+        const tolerance = (divisor * 0.09) / r
+        w.omega = clamp(w.omega, rolling - tolerance, rolling + tolerance)
+      }
       w.slip = (w.omega * r - vx) / divisor
       if (this.tireWear && travel > 0) {
         const slip = clamp((Math.abs(w.slip) - 0.055) * 3.2)
@@ -392,22 +381,16 @@ export class Vehicle {
         this.tires.scrub(travel / 4, water, ground, stress)
       }
       let tx = w.locked ? -cap * clamp(vx / 2, -1, 1) : traction
-      let ty =
-        -w.load *
-        mu *
-        mat.lat *
-        Math.tanh(w.alpha * 9.2) *
-        (1 - 0.27 * clamp((Math.abs(w.alpha) - 0.15) * 2.2))
+      let ty = -w.load * mu * mat.lat * Math.tanh(w.alpha * 10.8)
       if (w.locked) ty *= 0.25
       const circle = Math.max(1, Math.hypot(tx / cap, ty / (mu * w.load * mat.lat)))
-      const slide = 1 - 0.21 * clamp((Math.abs(w.slip) - 0.14) * 2)
       tx =
-        (tx / circle) * slide -
+        tx / circle -
         w.load *
           (mat.roll * (0.52 + 0.48 * clamp(v / 10)) +
             (mat.water + (ground === 0 ? 0.012 * water : 0)) * v * 0.056) *
           clamp(vx, -1, 1)
-      ty = (ty / circle) * slide
+      ty /= circle
       const long = tx * co - ty * si,
         lat = ty * co + tx * si
       fx += long
@@ -415,29 +398,41 @@ export class Vehicle {
       moment += lat * a - long * b
       w.spin = wrap(w.spin + w.omega * dt, Math.PI * 2)
     }
-    const cornerLimit = (g * cornerGrip) / Math.max(1, v)
-    const expected = clamp((u * Math.tan(this.steerAngle)) / c.wb, -cornerLimit, cornerLimit)
-    if (t.esc && !input.hand && v > 3) {
-      const error = this.yaw - expected + (this.side / Math.max(v, 6)) * -0.65
-      const action = clamp(error * 1.4, -1, 1) * t.esc * m * aid * 1.65
-      moment -= action
-      fx -= Math.sign(u) * Math.abs(action) * 0.28
-      if (Math.abs(action) > 500) this.active |= 4
+    // Integrate in the car's frame. Normal driving constrains the velocity to
+    // the new heading every tick. Only drift scoring needs free yaw inertia.
+    this.forward = u + (fx / m) * dt
+    if (this.drifting) {
+      const inertia = (m * (c.width ** 2 + c.len ** 2)) / 12
+      moment -= this.yaw * m * (0.3 + 5 * clamp(1 - v / 5))
+      this.yaw += (moment / inertia) * dt
+      const turn = this.yaw * dt
+      const lateral = this.side + (fy / m) * dt
+      this.side = lateral * Math.cos(turn) - this.forward * Math.sin(turn)
+      this.forward = this.forward * Math.cos(turn) + lateral * Math.sin(turn)
+    } else {
+      const assist = clamp(t.esc * aid * 0.36)
+      const grip = 0.85 + 0.42 * cornerGrip + assist * 0.15 * clamp(1 - cornerGrip)
+      const limit = (g * grip) / Math.max(1, v)
+      const steering = (u * Math.tan(this.steerAngle)) / c.wb
+      const crosswind = Math.abs(road.wind) > 20 ? wind / (m * Math.max(8, v)) : 0
+      this.yaw = limit * Math.tanh(steering / limit) + crosswind * (1 - assist)
+      this.side = 0
+      fy = m * this.yaw * u
+      if (t.esc && (crosswind || Math.abs(steering) > limit)) this.active |= 4
+      if (t.esc && Math.abs(steering) > limit)
+        this.forward *= 1 - dt * assist * 0.08 * clamp(Math.abs(steering) / limit - 1)
     }
-    moment -= this.yaw * m * (0.3 + 5 * clamp(1 - v / 5))
     this.ax = damp(this.ax, fx / m, 9, dt)
     this.ay = damp(this.ay, fy / m, 9, dt)
-    body.applyImpulse({ x: (fx * sn + fy * cs) * dt, y: 0, z: (-fx * cs + fy * sn) * dt }, true)
-    body.applyTorqueImpulse({ x: 0, y: -moment * dt, z: 0 }, true)
     if (v < 0.26 && this.gas < 0.02 && !(reverse ? input.brake : input.gas)) {
-      body.setLinvel({ x: 0, y: 0, z: 0 }, true)
-      body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+      this.forward = this.side = this.yaw = 0
       for (const w of this.wheels) w.omega = 0
     }
-    this.world.step()
-    const pos = body.translation(),
-      rot = body.rotation(),
-      heading = -2 * Math.atan2(rot.y, rot.w)
+    let heading = angle(h + this.yaw * dt)
+    const sn = Math.sin(heading), cs = Math.cos(heading)
+    const vx = this.forward * sn + this.side * cs
+    const vz = -this.forward * cs + this.side * sn
+    const pos = { x: this.pose.x + vx * dt, z: this.pose.z + vz * dt }
     const next = (this.point = road.locate(pos.x, pos.z, p.s, p))
     const [left, right] = road.bounds(next.s, next.path),
       rel = heading - next.h
@@ -452,40 +447,37 @@ export class Vehicle {
       const wall = Math.atan2(after.x - before.x, before.z - after.z)
       const nx = Math.cos(wall) * sign,
         nz = Math.sin(wall) * sign
-      const vel = body.linvel(),
-        vn = Math.max(0, vel.x * nx + vel.z * nz)
+      const vn = Math.max(0, vx * nx + vz * nz)
       pos.x += (edge - next.d) * Math.cos(next.h)
       pos.z += (edge - next.d) * Math.sin(next.h)
       next.d = edge
-      body.setTranslation(pos, true)
       const loss = 1 - clamp(vn * 0.02, 0.003, 0.33)
-      body.setLinvel(
-        { x: (vel.x - vn * nx * 1.12) * loss, y: 0, z: (vel.z - vn * nz * 1.12) * loss },
-        true,
-      )
-      body.setAngvel(
-        { x: 0, y: Math.sin(heading - wall) * Math.cos(heading - wall) * 3, z: 0 },
-        true,
-      )
+      if (this.drifting) {
+        this.forward = ((vx - vn * nx * 1.12) * sn - (vz - vn * nz * 1.12) * cs) * loss
+        this.side = ((vx - vn * nx * 1.12) * cs + (vz - vn * nz * 1.12) * sn) * loss
+        this.yaw = -Math.sin(heading - wall) * Math.cos(heading - wall) * 3
+      } else if (vn > 0) {
+        const along = Math.cos(heading - wall)
+        heading = angle(wall + (along < 0 ? Math.PI : 0))
+        this.forward *= Math.abs(along) * loss
+        this.yaw = 0
+      }
       if (this.wallTimer < 0 && vn > 2) {
         this.impact = vn
         this.wallTimer = 0.65
       }
     }
-    const vel = body.linvel()
-    this.speed = Math.hypot(vel.x, vel.z)
-    this.forward = vel.x * Math.sin(heading) - vel.z * Math.cos(heading)
-    this.side = vel.x * Math.cos(heading) + vel.z * Math.sin(heading)
-    this.yaw = -body.angvel().y
+    this.speed = Math.hypot(this.forward, this.side)
     this.limitSpeed(this.speedLimit)
-    const [fl, fr, rl, rr] = this.wheels.map((w) => w.compression)
+    const front = fl.compression + fr.compression, rear = rl.compression + rr.compression
+    const leftTravel = fl.compression + rl.compression, rightTravel = fr.compression + rr.compression
     this.pose = {
       x: pos.x,
       z: pos.z,
       h: heading,
-      y: next.y - (fl + fr + rl + rr) * 0.25 + t.height * 0.01 + this.adapt * 0.035,
-      pitch: Math.atan(next.grade) * Math.cos(rel) + (rl + rr - fl - fr) / 2 / c.wb,
-      roll: Math.atan(next.grade) * Math.sin(-rel) + (fl + rl - fr - rr) / 2 / track,
+      y: next.y - (front + rear) * 0.25 + t.height * 0.01 + this.adapt * 0.035,
+      pitch: Math.atan(next.grade) * Math.cos(rel) + (rear - front) / 2 / c.wb,
+      roll: Math.atan(next.grade) * Math.sin(-rel) + (leftTravel - rightTravel) / 2 / track,
     }
     this.pose.y += this.jumpOffset
   }

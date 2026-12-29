@@ -174,7 +174,8 @@ function timeline(values: unknown, count: number, time: number): values is Chang
       finite(e.time) && e.time <= time && (!i || e.time >= values[i - 1].time))
 }
 export function validRecording(value: unknown, key: string, best?: Result): value is Recording {
-  if (!best || !object(value) || value.key !== key || value.eventVersion !== eventVersion ||
+  if (!best || !object(value) || value.key !== key || value.eventVersion !== best.eventVersion ||
+      !integer(value.eventVersion, 1, eventVersion) ||
       !isSeed(value.seed) || value.seed !== best.seed || value.time !== best.time ||
       !integer(value.car, 0, cars.length - 1) || cars[value.car].name !== best.name) return false
   const { frames, events, sectors, eventTimes, clip } = value

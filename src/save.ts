@@ -97,7 +97,7 @@ export function commit() {
 export function exportProfile() {
   const ghosts: Record<string, Recording> = {}
   for (const key of Object.keys(save.board)) {
-    if (save.board[key][0]?.eventVersion !== eventVersion || key.split('.')[2] !== '0') continue
+    if (!save.board[key][0]?.eventVersion || key.split('.')[2] !== '0') continue
     const replay = loadGhost(key)
     if (replay) ghosts[key] = replay
   }

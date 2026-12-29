@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { chromium } from 'playwright'
+import { launch, screenshotPath } from './launch.mjs'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
 if (process.argv.includes('benchmark')) {
@@ -15,7 +15,7 @@ if (process.argv.includes('scenery')) {
   process.exit(0)
 }
 const server = await preview({ preview: { port: 4297, host: '127.0.0.1' } })
-const b = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const b = await launch()
 const page = await b.newPage({ viewport: { width: 1366, height: 768 }, acceptDownloads: true })
 page.setDefaultTimeout(16000)
 const errors = [],
@@ -42,7 +42,7 @@ await page.route('**/*', (route) => {
 })
 const shot = async (name) => {
   await page.waitForTimeout(340)
-  await page.screenshot({ path: '/tmp/ch-' + name + '.jpg', quality: 91 })
+  await page.screenshot({ path: screenshotPath(name), quality: 91 })
 }
 const click = (id) => page.click('[data-action="' + id + '"]')
 const key = (k) => page.keyboard.press(k)
@@ -112,9 +112,15 @@ try {
   assert.equal(physics.length, 0, 'the home screen, garage and brief should not load Rapier')
   await click('race')
   await ready()
-  assert.equal(physics.length, 1, 'the first start should load Rapier once')
+  assert.equal(physics.length, 0, 'starting a race should not fetch a physics binary')
   await page.keyboard.down('w')
   await page.waitForFunction(() => Number(document.querySelector('.speed b')?.textContent) > 23)
+  assert.equal((await stored()).prefs.captions, false)
+  assert.equal((await stored()).prefs.sensitivity, 115)
+  assert.doesNotMatch(await page.locator('.status').innerText(), /打滑/)
+  await key('m')
+  assert.equal(await page.locator('.notice').textContent(), '')
+  await key('m')
   await key('t')
   await shot('chase')
   await layout('chase')
@@ -132,10 +138,10 @@ try {
   await key('Escape')
   const paused = await page.locator('.modal').innerText()
   await click('settings')
+  await field('p.adaptive').uncheck()
   for (const [quality, shadow] of [[0, 0], [2, 2048], [1, 1024]]) {
-    await select('p.quality', quality)
     // Observe render passes in the production build without exposing game state.
-    const sizes = await page.evaluate(async () => {
+    const sizes = await page.evaluate(async quality => {
       const gl = document.querySelector('#world').getContext('webgl2')
       const viewport = gl.viewport, sizes = new Set()
       gl.viewport = (x, y, w, h) => {
@@ -143,17 +149,21 @@ try {
         viewport.call(gl, x, y, w, h)
       }
       try {
-        for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+        const field = document.querySelector('[data-id="p.quality"]')
+        field.value = String(quality)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        await new Promise(requestAnimationFrame)
         return Array.from(sizes)
       } finally {
         delete gl.viewport
       }
-    })
+    }, quality)
     console.log('paused quality', quality, sizes)
     assert.equal(sizes.includes('512x288'), !!quality)
     for (const w of [1024, 2048]) assert.equal(sizes.includes(w + 'x' + w), w === shadow)
     assert.equal((await stored()).prefs.quality, quality)
   }
+  await field('p.adaptive').check()
   await click('back')
   assert.equal(await page.locator('.modal').innerText(), paused)
   await click('resume')

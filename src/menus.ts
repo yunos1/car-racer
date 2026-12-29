@@ -262,7 +262,7 @@ export function settings(page: number, waiting?: Action, paused = false) {
       toggle('色盲友好路面配色', 'p.colors', p.colors) +
       toggle('减少动态效果', 'p.reduce', p.reduce) +
       toggle('赛道事件提示音', 'p.cues', p.cues) +
-      toggle('赛道事件字幕', 'p.captions', p.captions) +
+      toggle('详细赛事提示与字幕', 'p.captions', p.captions) +
       toggle('静音', 'p.mute', p.mute) +
       (!paused
         ? '<div class="profile-actions row">' +
@@ -380,11 +380,17 @@ export function board() {
     )
   const records = save.board[trackKey()] || []
   const legacy = save.board[legacyKey(save)]
+  const historic = Object.entries(save.board)
+    .filter(([key, rows]) => key.startsWith(legacyKey(save) + '.' + save.hour + '.v') &&
+      (rows[0]?.eventVersion ?? eventVersion) < eventVersion)
+    .map(([, rows]) => '<details class="replay-log"><summary>历史成绩 · V' +
+      rows[0].eventVersion + ' ' + seedLabel(rows[0].seed!) + '</summary>' +
+      recordsTable(rows) + '</details>').join('')
   const run = save.mode === 0 ? loadGhost() : undefined
   modal(
     '本地排行',
     `<div class="twocol">${select}${choose('时间', 'hour', hours, save.hour)}</div>` +
-      scheduleSelect(false) + recordsTable(records) + ghostSummary(run) +
+      scheduleSelect(false) + recordsTable(records) + ghostSummary(run) + historic +
       (legacy?.length ? '<details class="replay-log"><summary>历史成绩 · 未记录排程</summary>' +
         recordsTable(legacy) + '</details>' : '') +
       btn('brief', '挑战此项目', '', 'primary') +

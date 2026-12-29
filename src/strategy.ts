@@ -1,5 +1,4 @@
 import {
-  cars,
   MODE_ACADEMY,
   MODE_CLOCK,
   MODE_DUEL,
@@ -10,6 +9,7 @@ import {
 } from './data'
 import type { Race, Rival } from './race'
 import { compounds, isCompound, PitStop, startCompound, strategy, Tires } from './tires'
+import { prefs } from './save'
 import { Forecast } from './weather'
 
 export const unlimited = (mode: number) =>
@@ -80,8 +80,6 @@ export class RaceStrategy {
     const index = this.forecast.index(this.value)
     const next = this.forecast.fronts[index].id
     if (r.mode === 1) r.transition = index
-    if (r.road.weather !== next && !r.road.rain && r.mode !== MODE_STORM)
-      r.say('天气转为' + weather[next])
     r.road.weather = next
   }
   get next() {
@@ -162,7 +160,7 @@ export class RaceStrategy {
       if (!r.events.capped) pit.enter(pit.lastGate)
       return
     }
-    if (!ai) this.approach()
+    if (!ai && prefs.captions) this.approach()
     const position = ai?.s ?? r.progress
     const gate = Math.floor(position / this.span)
     if (gate <= pit.lastGate || previous >= gate * this.span || position >= this.limit - 0.001)
@@ -175,10 +173,6 @@ export class RaceStrategy {
     }
     if (pit.queued === undefined) return
     if (r.events.capped) pit.waitingGreen = true
-    else {
-      pit.enter(gate)
-      if (ai && !r.notice && Math.abs(ai.s - r.progress) < 160)
-        r.say(cars[ai.car].name + ' 进站 · 换' + compounds[pit.queued].name)
-    }
+    else pit.enter(gate)
   }
 }

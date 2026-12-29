@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { Race } from '../src/race'
 import { eventVersion, rankedKey, schedule } from '../src/schedule'
 import {
@@ -19,7 +18,6 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   },
   removeItem(key: string) { memory.delete(key) },
 } })
-await R.init()
 selectSeed(14439)
 const key = trackKey()
 const race = new Race()
@@ -36,21 +34,19 @@ assert.deepEqual(log.events, initial)
 assert.deepEqual(log.sectors, race.sectors)
 assert.deepEqual(log.tires.map(t => t.id), [0, 3])
 assert(log.tires[1].time > 3 && log.tires[1].distance >= race.finish / 3)
-assert.deepEqual(log.weather.slice(0, 4).map(w => w.id), [0, 6, 1, 5])
+assert.deepEqual(log.weather.map(w => w.id), [0, 6])
+assert(Math.abs(log.weather[1].time - 75) < 0.01)
 assert.equal(save.board[key][0].seed, race.seed)
 assert.equal(save.board[key][0].eventVersion, eventVersion)
-race.v.dispose()
 const retry = new Race()
 assert.equal(retry.seed, 14439)
 assert.deepEqual(retry.ghostData, log.frames)
 assert.deepEqual(schedule(retry.events.list), initial)
-retry.v.dispose()
 selectSeed(745)
 assert(!loadGhost())
 const next = new Race()
 assert.equal(next.ghostData.length, 0)
 assert.notDeepEqual(schedule(next.events.list), initial)
-next.v.dispose()
 for (let i = 20; i > 0; i--) submit({ time: i, medal: '银牌', name: 'Aster S1' })
 assert.equal(save.board[trackKey()].length, 10)
 assert.equal(save.board[trackKey()][0].time, 1)
@@ -77,7 +73,6 @@ for (const patch of [
 memory.set(name, JSON.stringify({ ...log, events: [{ ...log.events[0], start: 2 }] }))
 const mismatch = new Race()
 assert.equal(mismatch.ghostData.length, 0)
-mismatch.v.dispose()
 memory.delete(name)
 save.xp = 0
 const failed = JSON.parse(exported)
@@ -90,11 +85,21 @@ rejectMain = false
 assert(importProfile(exported))
 assert.equal(memory.get(name), original)
 assert.deepEqual(loadGhost(), log)
+// Archived V1 recordings survive import/export but never pace a V2 race.
+const archive = JSON.parse(exported)
+const oldKey = key.replace('.v2.', '.v1.')
+archive.save.board[oldKey] = [{ ...archive.save.board[key][0], eventVersion: 1 }]
+archive.ghosts[oldKey] = { ...archive.ghosts[key], key: oldKey, eventVersion: 1 }
+delete archive.ghosts[key]
+delete archive.save.board[key]
+memory.delete(name)
+assert(importProfile(archive))
+assert.deepEqual(JSON.parse(exportProfile()).ghosts[oldKey], archive.ghosts[oldKey])
+assert.equal(new Race().ghostData.length, 0)
+assert(importProfile(exported))
 beginSeason()
 const first = new Race(0, 99, 0)
-first.v.dispose()
 assert(importProfile(exportProfile()))
 const stage = new Race(0, undefined, 0)
 assert.equal(stage.seed, 99)
-stage.v.dispose()
 console.log('Separate leaderboards, seeded rematch, forecast, fitted tires, ghost and league reload OK')

@@ -47,9 +47,15 @@ export class Rig {
       this.last = mode
     }
     const origin = new V(p.x, p.y, p.z)
-    const lag = Math.min(0.05, dt)
-    this.velocity += (angle(p.h - this.h) * 118 - 18 * this.velocity) * lag
-    this.h += this.velocity * lag
+    // Analytic critically damped spring. Slow frames no longer leave the
+    // chase camera several steering inputs behind the car.
+    const lag = Math.min(0.25, dt)
+    const error = angle(this.h - p.h)
+    const rate = 16
+    const decay = Math.exp(-rate * lag)
+    const change = (this.velocity + rate * error) * lag
+    this.h = p.h + (error + change) * decay
+    this.velocity = (this.velocity - rate * change) * decay
     const slope = v.point.grade * Math.cos(p.h - v.point.h)
     const pitch = (p.pitch - slope) * shake + v.ax * 0.0023 * shake
     cam.fov =

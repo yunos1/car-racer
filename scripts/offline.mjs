@@ -33,7 +33,7 @@ const html = (await read('index.html'))
       notices.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
       '</template></body>',
   )
-if (html.includes('src/main.ts') || html.length < 2e6) throw Error('Incomplete standalone build')
+if (html.includes('src/main.ts') || !html.includes('id="licenses"') || !js.length || !css.length) throw Error('Incomplete standalone build')
 await writeFile('dist/驭境巡航.html', html)
 await writeFile('dist/THIRD_PARTY.txt', notices)
 console.log('Offline edition built · dist/驭境巡航.html')

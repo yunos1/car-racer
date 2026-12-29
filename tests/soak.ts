@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { Race } from '../src/race'
 import { dt, empty } from '../src/vehicle'
 import { pilot } from './pilot'
@@ -10,7 +9,6 @@ Object.defineProperty(globalThis, 'localStorage', { value: {
   getItem(key: string) { return memory.get(key) ?? null },
   setItem(key: string, value: string) { memory.set(key, value) },
 } })
-await R.init()
 Object.assign(save, { map: 0, mode: 0, weather: 0, hour: 1, level: 1 })
 const race = new Race(0, 14439)
 race.countdown = 0
@@ -33,12 +31,14 @@ race.settle()
 const run = loadGhost()!
 assert.equal(run.frames.length, 18000)
 assert.equal(run.sectors.length, 3)
-assert(run.time > 1900 && run.weather.length > 70)
-race.v.dispose()
+assert(run.time > 1900 && run.weather.length >= 23 && run.weather.length <= 32)
+for (let i = 1; i < run.weather.length; i++) {
+  const spacing = run.weather[i].time - run.weather[i - 1].time
+  assert(spacing >= 60 - dt && spacing <= 80 + dt)
+}
 const replay = new Race()
 assert.equal(replay.ghostData.length, 18000)
 replay.time = 1900
 assert.equal(replay.ghostPose, undefined)
-replay.v.dispose()
 console.log('Accelerated soak', run.time.toFixed(2), 's elapsed,', samples.size,
   'weather types,', run.frames.length, 'frames, finish and reload OK')

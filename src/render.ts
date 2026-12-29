@@ -10,7 +10,7 @@ import { Model } from './model'
 import { save, prefs, tune } from './save'
 import { Effects, Interior } from './effects'
 import type { Race } from './race'
-import { cars, defaultTune, MODE_ACADEMY, MODE_ESCAPE } from './data'
+import { cars, defaultTune, MODE_ACADEMY, MODE_ESCAPE, type Tune } from './data'
 import { interpolate } from './motion'
 export class Renderer {
   canvas = document.querySelector<HTMLCanvasElement>('#world')!
@@ -24,6 +24,11 @@ export class Renderer {
   post = new Exposure()
   reflection = new LakeReflection()
   private budget = new FrameBudget()
+  private software = false
+  private compact = false
+  private modelKey = ''
+  private lastShadow = 0
+  dirty = true
   beams = new T.SpotLight(0xfff4d8, 0, 56, 0.54, 0.64, 1.04)
   rig = new Rig()
   model!: Model
@@ -43,15 +48,17 @@ export class Renderer {
   skyFallback = environment()
   probeKey = ''
   capture(hour: number) {
-    const key = [this.land.road.id, hour, this.land.road.weather, prefs.quality].join('-')
+    // Weather is already blended by Landscape.light. Don't render six extra
+    // views of the circuit when a forecast front passes during a lap.
+    const key = [this.land.road.id, hour, this.land.quality].join('-')
     if (key === this.probeKey) return
     this.probeKey = key
-    this.scene.environment = this.skyFallback
+    this.scene.environment = this.compact ? null : this.skyFallback
     // Neither the cube probe nor the first photo under new lighting may
     // sample a lake image captured under the previous sky.
     this.reflection.previous = undefined
     this.land.sea.material.uniforms.reflected.value = 0
-    if (!prefs.quality) return
+    if (this.land.quality < 2 || this.budget.level > 0) return
     const oldSky = this.land.sky.position.clone()
     this.probeCamera.position.copy(this.model.group.position)
     this.probeCamera.position.y += 1.16
@@ -64,6 +71,11 @@ export class Renderer {
     this.scene.environment = this.probe.texture
   }
   constructor() {
+    const gl = this.renderer.getContext()
+    const info = gl.getExtension('WEBGL_debug_renderer_info')
+    this.software = !!info && /swiftshader|llvmpipe|software|basic render/i.test(
+      gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
+    )
     this.scene.add(this.beams, this.beams.target)
     this.scene.environment = this.skyFallback
     this.scene.fog = new T.FogExp2(0xe3f2fa, 0.003)
@@ -71,17 +83,25 @@ export class Renderer {
     addEventListener('resize', () => this.resize())
   }
   resize() {
-    const maxRatio = Math.min([0.7, 1, 1.6][prefs.quality], [1.6, 1, 0.7][this.budget.level])
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, maxRatio))
-    this.renderer.setSize(innerWidth, innerHeight, false)
+    this.dirty = true
+    const maxRatio = this.compact
+      ? Math.min(0.7, Math.sqrt((640 * 360) / Math.max(1, innerWidth * innerHeight)))
+      : Math.min([0.7, 1, 1.6][prefs.quality], [1.6, 0.85, 0.65][this.budget.level])
+    const ratio = Math.min(devicePixelRatio, maxRatio)
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
+    if (this.canvas.width !== Math.floor(innerWidth * ratio) ||
+        this.canvas.height !== Math.floor(innerHeight * ratio))
+      this.renderer.setSize(innerWidth, innerHeight, false)
     this.rig.cam.aspect = innerWidth / innerHeight
     this.rig.cam.updateProjectionMatrix()
   }
   adapt(delta: number) {
-    if (prefs.adaptive && prefs.quality > 0 && this.budget.sample(delta)) this.detail()
+    if (!this.compact && prefs.adaptive && prefs.quality > 0 && this.budget.sample(delta))
+      this.detail()
   }
   private detail() {
-    const level = this.budget.level
+    const level = this.compact ? 2 : this.budget.level
+    this.lastShadow = -Infinity
     this.resize()
     this.reflection.detail = level
     this.reflection.previous = undefined
@@ -111,7 +131,13 @@ export class Renderer {
       dispose(this.effects.group)
       this.effects = undefined
     }
-    if (this.land) {
+    this.compact = this.software && prefs.adaptive
+    const quality = this.compact ? 0 : prefs.quality
+    const previous = this.land?.road
+    const reuse = previous && this.land.quality === quality && this.land.compact === this.compact &&
+      previous.id === course.id &&
+      previous.reverse === course.reverse && previous.fork === course.fork
+    if (this.land && !reuse) {
       this.land.sun.shadow.dispose()
       this.land.sea.material.uniforms.depthAtlas.value?.dispose()
       this.reflection.previous = undefined
@@ -119,23 +145,21 @@ export class Renderer {
     }
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.shadowMap.autoUpdate = false
-    this.probeKey = ''
-    this.land = new Landscape(course, prefs.quality)
-    this.budget = new FrameBudget()
-    this.detail()
-    this.scene.add(this.land.group)
-    this.car()
-    if (!race) return
-    if (race.mode === MODE_ACADEMY || race.stage !== undefined) {
-      dispose(this.model.group)
-      this.model = new Model(race.v.car, race.v.tune)
-      this.scene.add(this.model.group)
+    if (reuse) this.land.attach(course)
+    else {
+      this.probeKey = ''
+      this.land = new Landscape(course, quality, this.compact)
+      this.scene.add(this.land.group)
     }
+    if (!prefs.adaptive) this.budget = new FrameBudget()
+    this.detail()
+    this.car(race?.v.car, race?.v.tune)
+    if (!race) return
     this.effects = new Effects(race)
     this.scene.add(this.effects.group)
     for (const rival of race.lineup) {
       const c = cars[rival.car]
-      const model = new Model(c, defaultTune(c), 'traffic')
+      const model = new Model(c, defaultTune(c), 'traffic', this.compact)
       if (race.mode === MODE_ESCAPE) {
         for (const sign of [-1, 1])
           box(
@@ -171,14 +195,21 @@ export class Renderer {
       this.scene.add(this.ghost.group)
     }
   }
-  car() {
+  car(car = cars[save.car], setup: Tune = tune()) {
+    const key = [car.name, setup.paint, setup.rim, setup.sticker, setup.light, setup.tire,
+      prefs.quality, this.compact].join('/')
+    this.dirty = true
+    if (this.modelKey === key) return
+    this.modelKey = key
     this.interior?.dispose()
     this.interior = undefined
     if (this.model) dispose(this.model.group)
-    this.model = new Model(cars[save.car], tune())
+    this.model = new Model(car, setup, 'player', this.compact)
     this.scene.add(this.model.group)
   }
   draw(dt: number, time: number, race?: Race, f = 0, garage = false, photo = false) {
+    const refresh = this.dirty
+    this.dirty = false
     const v = race?.v
     const { model: m, scene, rig, land } = this
     const cam = rig.cam
@@ -228,7 +259,7 @@ export class Renderer {
         const fwd = ai.s - race.progress
         const distance = Math.hypot(ai.pose.x - v!.pose.x, ai.pose.z - v!.pose.z)
         m.group.visible =
-          distance < (prefs.quality === 0 ? 95 : 240) && !(view <= 1 && Math.abs(fwd) < 3)
+          distance < (land.quality === 0 ? 95 : 240) && !(view <= 1 && Math.abs(fwd) < 3)
         if (!m.group.visible) return
         m.place(ai.pose)
         m.wheels.forEach((_, j) =>
@@ -272,7 +303,11 @@ export class Renderer {
       )
     } else this.beams.intensity = 0
     this.reflection.update(this.renderer, scene, cam, land, tunnel)
-    this.renderer.shadowMap.needsUpdate = land.sun.castShadow
+    const interval = this.budget.level ? 1 / 20 : prefs.quality === 1 ? 1 / 30 : 0
+    if (land.sun.castShadow && (refresh || photo || !dt || time - this.lastShadow >= interval)) {
+      this.renderer.shadowMap.needsUpdate = true
+      this.lastShadow = time
+    }
     this.post.draw(this.renderer, scene, cam, photo ? 0 : v?.speed || 0)
   }
 }

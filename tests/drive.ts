@@ -1,10 +1,8 @@
 import { pilot } from './pilot'
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { cars, defaultTune, angle, clamp, maps } from '../src/data'
 import { Vehicle, dt, empty } from '../src/vehicle'
 import { Course, surfaces } from '../src/course'
-await R.init()
 const road = new Course()
 const car = new Vehicle(road, cars[0], defaultTune(cars[0]))
 for (let i = 0; i < 600; i++) car.step(empty)
@@ -41,14 +39,12 @@ assert(
 )
 assert(metrics[0].yaw > metrics[6].yaw && metrics[6].yaw > metrics[5].yaw)
 assert(metrics[6].max > metrics[0].max && metrics[0].max > metrics[5].max)
-car.dispose()
 for (const c of cars) {
   const v = new Vehicle(road, c, defaultTune(c))
   v.lockedSurface = 0
   for (let j = 0; j < 600; j++) v.step({ ...empty, gas: 1 })
   console.log(c.name, '5s', v.kph.toFixed(1), v.gear, v.rpm, v.point.d)
   assert(v.kph > 50)
-  v.dispose()
 }
 for (const [id, m] of maps.entries())
   for (const reverse of [false, true]) {
@@ -99,5 +95,4 @@ for (const [id, m] of maps.entries())
       'contacts',
       hits,
     )
-    v.dispose()
   }

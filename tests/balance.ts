@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { maps } from '../src/data'
 import { Race } from '../src/race'
 import { save } from '../src/save'
 import { dt } from '../src/vehicle'
-await R.init()
 
 // Compare the same three drivers on the same surfaces. Isolate target pace
 // from random caps, player collisions, weather transitions and pit timing.
@@ -31,7 +29,6 @@ for (const [map, course] of maps.entries()) {
           next[index]++
         }
       }
-      race.v.dispose()
       assert.deepEqual(next, [96, 96, 96])
       speeds.sort((a, b) => a - b)
       const percentile = (q: number) => speeds[Math.floor(speeds.length * q)]

@@ -46,6 +46,7 @@ export const MODE_DUEL = 13
 export const MODE_STORM = 14
 export const MODE_CARGO = 15
 export const MODE_LEAGUE = 16
+export const stormInterval = 45
 export const modes = [
   '计时挑战',
   '地形拉力',
@@ -340,7 +341,7 @@ export const descriptions = [
   '飞跃稳落、漂移和贴身超车串成连击。2.5 秒后入账，撞击或失控会丢掉当前连击。',
   '两圈竞速。补给门左侧护盾、中间干扰、右侧超级氮气。只能携带一件，尽快使用。',
   '1 对 1，三局两胜。每局一圈，先过线者胜。对手逐局切换过弯、直线和全能策略。',
-  '每 35 秒风暴升级。车况持续下降，碰撞扣 12%，重置扣 5%。行驶至少 100 米，按距离排名。',
+  `每 ${stormInterval} 秒风暴升级。车况持续下降，碰撞扣 12%，重置扣 5%。行驶至少 100 米，按距离排名。`,
   '限时交付，按货物完好度排名。急转、颠簸、重碰、跳台落地都会损坏货物，重置扣 5%。',
   '征战五站，累计积分争夺年度冠军。',
 ]
@@ -396,13 +397,13 @@ export const settings = {
   quality: 1,
   adaptive: true,
   cues: false,
-  captions: true,
+  captions: false,
   volume: 45,
   brightness: 100,
   cockpit: 65,
   chase: 65,
   shake: 35,
-  sensitivity: 100,
+  sensitivity: 115,
   motion: 0,
   colors: false,
   scale: 100,

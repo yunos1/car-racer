@@ -2,8 +2,6 @@ import { cars, defaultTune, wrap, maps } from '../src/data'
 import { Vehicle, dt, empty } from '../src/vehicle'
 import { Course } from '../src/course'
 import { pilot } from './pilot'
-import R from '@dimforge/rapier3d-compat'
-await R.init()
 let failures = 0
 for (let i = 0; i < 5; i++)
   for (const reverse of [false, true]) {
@@ -32,7 +30,6 @@ for (let i = 0; i < 5; i++)
           v.wheels.map((w) => w.slip.toFixed(2)),
         )
       }
-      v.dispose()
       r.ruts.clear()
     }
     console.log(maps[i].name, reverse ? 'reverse' : 'forward', 'max deviation', max.toFixed(1))

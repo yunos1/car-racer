@@ -1,7 +1,7 @@
-import { chromium } from 'playwright'
+import { launch, screenshotPath } from './launch.mjs'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
-const b = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
+const b = await launch()
 const errors = []
 const page = await b.newPage({ viewport: { width: 1280, height: 720 } })
 page.setDefaultTimeout(30000)
@@ -9,7 +9,7 @@ page.on('pageerror', (e) => errors.push(e.message))
 page.on('request', (req) => {
   if (/^https?:/.test(req.url())) errors.push(req.url())
 })
-const shot = async (label) => page.screenshot({ path: '/tmp/ch-17-' + label + '.jpg', quality: 90 })
+const shot = async (label) => page.screenshot({ path: screenshotPath('17-' + label), quality: 90 })
 const ui = () => page.locator('#ui').innerText()
 const button = (id) => page.locator('[data-action="' + id + '"]')
 const click = (id) => button(id).evaluate((el) => el.click())
@@ -190,7 +190,9 @@ try {
   }
   await page.setViewportSize({ width: 1280, height: 720 })
   await advance(165)
-  assert.match(await page.locator('.conditions').innerText(), /暴雨/)
+  assert.match(await page.locator('.conditions').innerText(), /阴天/)
+  await advance(124)
+  assert.match(await page.locator('.conditions').innerText(), /小雨/)
   await shot('weather')
   await page.keyboard.press('Escape')
   await click('home')

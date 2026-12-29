@@ -2,11 +2,20 @@
 // step down, six fast ones step back up. Ignore startup and background tabs.
 export class FrameBudget {
   level = 0
+  private slowFrames = 0
   private elapsed = 0
   private frames = 0
   private streak = 0
   sample(dt: number) {
     if (!(dt > 0 && dt <= 0.25)) return false
+    // Do not spend eight seconds at single-digit FPS waiting for the normal
+    // windows. Isolated compilation or resize stalls still have no effect.
+    this.slowFrames = dt >= 1 / 20 ? this.slowFrames + 1 : 0
+    if (this.slowFrames >= 12 && this.level < 2) {
+      this.level++
+      this.frames = this.elapsed = this.streak = this.slowFrames = 0
+      return true
+    }
     this.frames++
     this.elapsed += dt
     if (this.elapsed < 2) return false

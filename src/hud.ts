@@ -26,9 +26,32 @@ import { ui, square, key } from './ui'
 import { prefs } from './save'
 import { route, swatch } from './map'
 import type { Race } from './race'
+const elements = new Map<string, HTMLElement>()
+const markup = new Map<string, string>()
+function find(q: string) {
+  let el = elements.get(q)
+  if (!el) {
+    el = ui.querySelector<HTMLElement>(q)!
+    elements.set(q, el)
+  }
+  return el
+}
+function html(q: string, value: string) {
+  // Compare generated markup, since browsers normalise style and SVG attributes.
+  if (markup.get(q) === value) return
+  markup.set(q, value)
+  find(q).innerHTML = value
+}
+function label(q: string, value: string) {
+  const el = find(q)
+  if (el.textContent !== value) el.textContent = value
+}
+
 export function hud() {
-  ui.innerHTML = `<div id="hud"><div class="windshield"></div><div class="race-left"><div class="timing"></div><button class="strategy-hud" aria-label="天气与轮胎策略" data-action="strategy"></button></div><div class="race-events"></div><div class="center"></div>
- <div class="dash"><div class="status"></div><div class="speed"></div></div>
+  elements.clear()
+  markup.clear()
+  ui.innerHTML = `<div id="hud"><div class="windshield"></div><div class="race-left"><div class="timing"><small></small><strong></strong><small></small></div><button class="strategy-hud" aria-label="天气与轮胎策略" data-action="strategy"></button></div><div class="race-events"></div><div class="center"></div>
+ <div class="dash"><div class="status"></div><div class="speed"><div class="rpm"><div></div></div><b></b> <small>KM/H</small> <i></i><div class="indicators"></div></div></div>
  <div class="navbox"><div class="navigation"></div><canvas width="342" height="294"></canvas><div class="surface"></div></div>
  <div class="flow"></div><div class="pacenote"></div><pre></pre>${square('pause', 'pause', '暂停')}<div class="notice" role="status" aria-atomic="true"></div></div>`
 }
@@ -37,11 +60,6 @@ export function updateHud(r: Race, tele: boolean) {
   const { v, road, mode } = r,
     t = v.tune,
     k = prefs.keys
-  const find = (q: string) => ui.querySelector(q) as HTMLElement
-  const html = (q: string, value: string) => {
-    const el = find(q)
-    if (el.innerHTML !== value) el.innerHTML = value
-  }
   const current = v.surface,
     next = road.upcoming(v.point.s, v.point.d)
   const extra =
@@ -77,34 +95,31 @@ export function updateHud(r: Race, tele: boolean) {
   const delta = reference === undefined ? undefined : r.sectors[lastSector] - reference
   const comparison = delta === undefined ? '' :
     '　幽灵 ' + (delta > 0 ? '+' : '') + delta.toFixed(2) + ' s'
-  const note = r.direction
   const pit = r.strategy.pit
   html('.strategy-hud', strategyHud(r))
   find('.strategy-hud').hidden = mode === MODE_ACADEMY
-  html(
-    '.timing',
-    `<small>${r.stage === undefined ? '' : '第 ' + (r.stage + 1) + ' 站 · '}${modes[mode]}　·　${extra}</small><strong>${metric}</strong>
- <small>${r.rivals.length && mode !== MODE_ESCAPE && mode !== MODE_STUNT ? 'P' + r.place + ' / ' + (r.rivals.length + 1) + '　' : ''}${mode >= 4 ? r.strategy.current : '分段 ' + Math.min(3, (r.sectors.length % 3) + 1) + ' / 3'}${r.penalty && mode !== MODE_CLOCK ? '　+' + r.penalty + ' s' : ''}${comparison}</small>`,
-  )
-  find('.center').textContent = pit.active
-    ? '换胎 ' + pit.remaining.toFixed(1)
-    : r.countdown > 0
-      ? String(Math.ceil(r.countdown))
-      : r.time < 0.68
-        ? '出发'
-        : ''
-  const rpm = clamp(v.rpm / v.car.red) * 100
-  html(
-    '.speed',
-    `<div class="rpm"><div style="width:${rpm}%;background:${rpm > 89 ? '#fc3528' : 'var(--orange)'}"></div></div>
- <b>${pit.active ? 0 : Math.round(v.kph)}</b> <small>KM/H</small> <i>${v.gear || 'R'}</i>
- <div class="indicators">${v.manual && !v.electric ? 'MT' : 'AT'}　${v.electric ? (v.gas * v.car.hp * 0.735).toFixed(0) + ' kW' : Math.round(v.rpm) + ' RPM'}　${views[prefs.view]}</div>`,
-  )
-  const slip = Math.max(...v.wheels.map((w) => Math.abs(w.slip)))
-  html(
-    '.status',
-    `<span style="color:${slip > 0.25 ? '#ff9566' : '#fff'}">${v.tires.spec.name} · ${slip > 0.25 ? '打滑' : '稳定'}</span>　${['ABS', 'TCS', 'ESC'].map((s, i) => `<span style="color:${[t.abs, t.tcs, t.esc][i] ? (v.active & (1 << i) ? '#ff945b' : '#82ecda') : '#8692a0'}">${s}</span>`).join(' ')}`,
-  )
+  label('.timing small:first-child',
+    (r.stage === undefined ? '' : '第 ' + (r.stage + 1) + ' 站 · ') + modes[mode] + '　·　' + extra)
+  label('.timing strong', String(metric))
+  label('.timing small:last-child',
+    (r.rivals.length && mode !== MODE_ESCAPE && mode !== MODE_STUNT
+      ? 'P' + r.place + ' / ' + (r.rivals.length + 1) + '　' : '') +
+    (mode >= 4 ? r.strategy.current : '分段 ' + Math.min(3, (r.sectors.length % 3) + 1) + ' / 3') +
+    (r.penalty && mode !== MODE_CLOCK ? '　+' + r.penalty + ' s' : '') + comparison)
+  label('.center', pit.active ? '换胎 ' + pit.remaining.toFixed(1)
+    : r.countdown > 0 ? String(Math.ceil(r.countdown)) : r.time < 0.68 ? '出发' : '')
+  const rpm = Math.round(clamp(v.rpm / v.car.red) * 100)
+  const bar = find('.rpm div').style
+  bar.width = rpm + '%'
+  bar.background = rpm > 89 ? '#fc3528' : 'var(--orange)'
+  label('.speed b', String(pit.active ? 0 : Math.round(v.kph)))
+  label('.speed i', String(v.gear || 'R'))
+  label('.indicators', (v.manual && !v.electric ? 'MT' : 'AT') + '　' +
+    (v.electric ? (v.gas * v.car.hp * 0.735).toFixed(0) + ' kW' : Math.round(v.rpm) + ' RPM') +
+    '　' + views[prefs.view])
+  html('.status', ['ABS', 'TCS', 'ESC'].map((s, i) =>
+    '<span style="color:' + ([t.abs, t.tcs, t.esc][i] ? '#82ecda' : '#8692a0') + '">' + s + '</span>',
+  ).join('　'))
   html(
     '.surface',
     `<i class="dot" style="background:${swatch(current)}"></i>${surfaces[current].name}${next.m ? '　' + next.m + 'm → <i class="dot" style="background:' + swatch(next.next) + '"></i>' + surfaces[next.next].name : ''}`,
@@ -132,15 +147,17 @@ export function updateHud(r: Race, tele: boolean) {
           (r.events.active('charge') ? ' ×2' : '') +
           (v.nitro ? ' 加速中' : '') +
           '<div class="line"><div style="width:' +
-          r.nitro +
+          Math.floor(r.nitro) +
           '%"></div></div></div>') +
       (prefs.rhythm
-        ? `${key(k.flow)} 行云节奏　${r.boost ? r.boost.toFixed(1) + ' s' : Math.floor(r.flow) + '%'}<div class="line"><div style="width:${r.boost ? r.boost * 12.5 : r.flow}%"></div></div>`
+        ? `${key(k.flow)} 行云节奏　${r.boost ? r.boost.toFixed(1) + ' s' : Math.floor(r.flow) + '%'}<div class="line"><div style="width:${Math.floor(r.boost ? r.boost * 12.5 : r.flow)}%"></div></div>`
         : ''),
   )
   let pace = ''
-  if (mode === 1 || r.boost)
+  if (mode === 1 || r.boost) {
+    const note = r.direction
     pace = `${note.label}　${note.grade > 0 ? '↗' : '↘'} ${Math.abs(note.grade)}%　${note.pace < v.speed * 1.1 ? '提前制动' : '保持节奏'}`
+  }
   const currentS = v.point.s,
     path = v.point.path
   const split = road.junctions.find(
@@ -183,21 +200,13 @@ export function updateHud(r: Race, tele: boolean) {
       r.events.hint(e) +
       '</span></div>',
   )
-  if (nextEvent && (!cards.length || nextEvent.start - r.progress < 85))
+  if (nextEvent && nextEvent.start - r.progress <= (cards.length ? 85 : 150))
     cards.push(
       '<div class="soon"><b>' +
         names[nextEvent.id] +
         '</b><span>前方 ' +
         Math.ceil(nextEvent.start - r.progress) +
         ' m</span></div>',
-    )
-  if (r.events.list.length)
-    cards.unshift(
-      '<small>赛道动态　' +
-        r.events.list.filter((e) => e.phase !== 'waiting').length +
-        ' / ' +
-        r.events.list.length +
-        '</small>',
     )
   if (r.stage !== undefined && r.mode === 1)
     cards.unshift(
@@ -229,7 +238,6 @@ export function updateHud(r: Race, tele: boolean) {
           ? '<small>动力损失 ' + Math.round(r.damage * 100) + '%</small>'
           : ''),
   )
-  if (mode === MODE_FREE) pace = key(k.photo) + ' 摄影　·　暂停可结束探索'
   if (mode === MODE_KING)
     pace = `追击目标：${r.targetName}　${r.isTarget ? '保持领先' : '距目标 ' + Math.ceil(r.targetGap) + ' m'}`
   if (mode === MODE_ACADEMY)
@@ -245,10 +253,8 @@ export function updateHud(r: Race, tele: boolean) {
   html('.pacenote', pace)
   const caption = prefs.captions && r.time - r.events.announcedAt < 2.5
     ? '赛道动态 · ' + r.events.announcement : ''
-  const notice = find('.notice')
-  const message = r.notice || caption
-  if (notice.textContent !== message) notice.textContent = message
-  find('pre').textContent = tele
+  label('.notice', r.notice || caption)
+  label('pre', tele
     ? `${v.car.name}   ${pit.active ? 0 : Math.round(v.kph)} km/h   ${v.gear || 'R'}   ${Math.round(v.rpm)} rpm
 油门 ${(100 * v.gas).toFixed()}%　刹车 ${(100 * v.brake).toFixed()}%　转向 ${(v.steerAngle * 57.3).toFixed(1)}°
 纵向 ${(v.ax / 9.81).toFixed(2)} G   横向 ${(v.ay / 9.81).toFixed(2)} G
@@ -256,7 +262,7 @@ ${surfaces[current].name}　湿度 ${(v.moisture * 100).toFixed()}%　风 ${road
 ${v.tires.spec.name}　磨损 ${(v.tires.wear * 100).toFixed(1)}%　抓地系数 ${(v.wheels.reduce((s, w) => s + w.grip, 0) / 4).toFixed(2)}
 轮位  载荷 N   滑移率  侧偏角  行程 mm
 ${v.wheels.map((w, i) => ['左前', '右前', '左后', '右后'][i] + ' ' + w.load.toFixed().padStart(6) + ' ' + (w.slip * 100).toFixed(1).padStart(6) + '% ' + (w.alpha * 57.3).toFixed(1).padStart(5) + '° ' + (w.compression * 1000).toFixed().padStart(5)).join('\n')}`
-    : ''
+    : '')
   const rain = find('.windshield')
   const mist =
     v.depth > 1 || road.inTunnel(v.point.s, path)

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { cars, defaultTune, type Tune } from '../src/data'
 import { Course } from '../src/course'
 import { empty, Vehicle, dt } from '../src/vehicle'
 import { Race } from '../src/race'
 import { save } from '../src/save'
-await R.init()
 function test(tune: Partial<Tune>, ground = 0, braking = false, model = 0) {
   const r = new Course(),
     c = cars[model],
@@ -20,7 +18,6 @@ function test(tune: Partial<Tune>, ground = 0, braking = false, model = 0) {
     peak = Math.max(peak, Math.abs(v.wheels[0].slip))
   }
   const result = { speed: v.kph, travel, peak, height: v.pose.y, yaw: v.pose.h, rpm: v.rpm }
-  v.dispose()
   return result
 }
 for (const [key, low, high, id, brake] of [
@@ -72,7 +69,6 @@ assert(v.forward > 0 && v.gear > 0)
 v.reset(0, 0, 10)
 v.step({ ...empty, hand: true })
 assert(v.wheels.slice(2).every((w) => w.omega === 0))
-v.dispose()
 function budget(pulse: boolean) {
   save.mode = 3
   save.map = 0
@@ -84,7 +80,6 @@ function budget(pulse: boolean) {
     race.v.speed = 18
     race.consume()
   }
-  race.v.dispose()
   return race.energy
 }
 const smooth = budget(false),
@@ -97,5 +92,4 @@ a.activate()
 assert.equal(a.boost, 8)
 for (let i = 0; i < 960; i++) a.rhythm(empty)
 assert(a.boost < 1e-6)
-a.v.dispose()
 console.log('tuning, fork length, handbrake, reverse, energy and rhythm OK')

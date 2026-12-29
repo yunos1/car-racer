@@ -1,4 +1,4 @@
-import { clamp, MODE_CARGO, MODE_STORM } from './data'
+import { clamp, MODE_CARGO, MODE_STORM, stormInterval } from './data'
 import type { Race } from './race'
 import { dt } from './motion'
 import type { Incident } from './events'
@@ -40,7 +40,7 @@ export class Endurance {
   weather() {
     if (this.r.mode !== MODE_STORM) return
     const { road, time } = this.r
-    const level = Math.min(4, Math.floor(time / 35))
+    const level = Math.min(4, Math.floor(time / stormInterval))
     if (level !== this.stage) this.r.say('天气升级 · ' + stormNames[level])
     this.stage = level
     if (level >= 1) {

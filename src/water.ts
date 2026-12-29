@@ -80,12 +80,12 @@ export function waterSurface(id: number) {
   return mesh
 }
 
-export function terrain(group: T.Group, r: Course, quality: number) {
-  const depth = wilderness(group, r, quality)
+export function terrain(group: T.Group, r: Course, quality: number, compact: boolean) {
+  const depth = wilderness(group, r, quality, compact)
   const reefs = new T.Group(),
     random = rng(659 + r.id)
   const reef = [mat(0x386065), mat(0x34776a), mat(0xa7685c), mat(0x329080)]
-  for (let s = 0; s < r.length; s += quality ? 3 : 6) {
+  for (let s = 0; s < r.length; s += compact ? 12 : quality ? 3 : 6) {
     const path = r.section(s)?.j.type === 'dive' ? 'dive' : 'main'
     const d = r.lane(s, path),
       p = r.at(s, d)

@@ -1,12 +1,12 @@
 import * as T from 'three'
-import { add, batch, box, canvasTex, cyl, lit, mat, tau, V } from './art'
+import { add, batch, box, canvasTex, cyl, lit, mat, tau, tileScenery, V } from './art'
 import { Course } from './course'
 import { clamp, rng } from './data'
 import { rockGeometry } from './biome'
 import { buildRoad } from './roadMesh'
 import { terrain, waterSurface } from './water'
 
-export function skyDome() {
+export function skyDome(compact = false) {
   return new T.Mesh(
     new T.SphereGeometry(1190, 48, 24),
     new T.ShaderMaterial({
@@ -33,7 +33,7 @@ export function skyDome() {
    }
    float fbm(vec2 p){
     float a=.55,f=0.;
-    for(int i=0;i<5;i++){f+=a*noise(p);p=p*2.11+37.75;a*=.49;}
+    for(int i=0;i<${compact ? 2 : 5};i++){f+=a*noise(p);p=p*2.11+37.75;a*=.49;}
     return f;
    }
    void main(){
@@ -83,7 +83,7 @@ const pavement = [
 ]
 export class Landscape {
   group = new T.Group()
-  sky = skyDome()
+  sky: ReturnType<typeof skyDome>
   ambient = new T.HemisphereLight(0xfffaff, 0x9da4b0, 1.78)
   sun = new T.DirectionalLight(0xffebd4, 2.29)
   sea!: ReturnType<typeof waterSurface>
@@ -98,7 +98,9 @@ export class Landscape {
   constructor(
     public road: Course,
     public quality: number,
+    public compact = false,
   ) {
+    this.sky = skyDome(compact)
     const root = this.group
     root.add(this.sky, this.sun, this.sun.target, this.ambient)
     this.sun.castShadow = quality > 0
@@ -109,10 +111,12 @@ export class Landscape {
     shadow.radius = 2
     Object.assign(shadow.camera, { left: -54, right: 54, top: 54, bottom: -54, near: 2, far: 260 })
     shadow.camera.updateProjectionMatrix()
-    this.sky.renderOrder = -3
+    // Let the depth buffer reject expensive cloud noise behind solid scenery.
+    this.sky.renderOrder = 2
     this.ground()
     this.coast()
     this.signs()
+    if (compact) tileScenery(root)
     this.group.traverse((o) => {
       if (
         o instanceof T.Mesh &&
@@ -187,7 +191,7 @@ export class Landscape {
     const decor = new T.Group()
     this.sea = waterSurface(r.id)
     group.add(decor, this.sea)
-    this.sea.material.uniforms.depthAtlas.value = terrain(group, r, this.quality)
+    this.sea.material.uniforms.depthAtlas.value = terrain(group, r, this.quality, this.compact)
     decor.name = 'Landmarks'
     if (r.id !== 0) return
     const rocks = [mat(0x54534f), mat(0x62615b), mat(0x767166)]
@@ -324,6 +328,11 @@ export class Landscape {
       }
     }
     batch(group)
+  }
+  attach(road: Course) {
+    this.road = road
+    // A restart can have the same revision and a different set of dry lines.
+    this.filmRevision = -1
   }
   // One small single-channel map for the whole circuit. No mesh rebuilds
   // and no upload at all while the road is dry.

@@ -1,5 +1,6 @@
 import { clamp, type Action, defaults } from './data'
 import { prefs } from './save'
+import { dt } from './motion'
 export type Controls = {
   gas: number
   brake: number
@@ -14,11 +15,35 @@ const aliases: Record<string, Action> = {
   ArrowLeft: 'left',
   ArrowRight: 'right',
 }
+const actions = Object.keys(defaults) as Action[]
+const bindings: Record<number, Action> = {
+  1: 'reset', 11: 'service', 12: 'item', 2: 'flow', 3: 'cam',
+  4: 'down', 5: 'up', 9: 'pause', 8: 'tele',
+}
 export class Input {
   keys = new Set<string>()
   last: boolean[] = []
   pad?: Gamepad
   private focused = true
+  private pressed?: { code: string; at: number; direction: number }
+  private tapTicks = 0
+  clearSteering() {
+    this.pressed = undefined
+    this.tapTicks = 0
+  }
+  // A quick tap may start and finish between two renders. Replay only its
+  // measured duration (at most 100 ms), never an entire slow frame.
+  forTick(controls: Controls): Controls {
+    this.pressed = undefined
+    if (!this.tapTicks) return controls
+    if (controls.steer) {
+      this.tapTicks = 0
+      return controls
+    }
+    const steer = Math.sign(this.tapTicks)
+    this.tapTicks -= steer
+    return { ...controls, steer }
+  }
   private resetPad() {
     this.last = []
     this.pad = undefined
@@ -43,13 +68,25 @@ export class Input {
       if (a) {
         e.preventDefault()
         this.keys.add(e.code)
+        if (a === 'left' || a === 'right') {
+          this.tapTicks = 0
+          this.pressed = { code: e.code, at: e.timeStamp, direction: a === 'right' ? 1 : -1 }
+        }
         this.action(a, e)
       }
     })
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code))
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code)
+      if (this.pressed?.code === e.code) {
+        const ticks = Math.round((e.timeStamp - this.pressed.at) / (1000 * dt))
+        this.tapTicks = this.pressed.direction * clamp(ticks, 1, 12)
+        this.pressed = undefined
+      }
+    })
     window.addEventListener('blur', () => {
       this.focused = false
       this.keys.clear()
+      this.clearSteering()
       this.resetPad()
     })
     window.addEventListener('focus', () => {
@@ -63,10 +100,14 @@ export class Input {
     })
   }
   lookup(code: string) {
-    return (Object.keys(defaults) as Action[]).find((a) => prefs.keys[a] === code) ?? aliases[code]
+    return actions.find((a) => prefs.keys[a] === code) ?? aliases[code]
   }
   read(): Controls {
-    const down = (a: Action) => [...this.keys].some((key) => this.lookup(key) === a)
+    const down = (a: Action) => {
+      if (this.keys.has(prefs.keys[a])) return true
+      for (const code of this.keys) if (aliases[code] === a && this.lookup(code) === a) return true
+      return false
+    }
     if (!this.focused) return { gas: 0, brake: 0, steer: 0, hand: false }
     let pad: Gamepad | undefined
     try {
@@ -81,33 +122,20 @@ export class Input {
     this.pad = pad
     const b = (i: number) => pad?.buttons[i]?.value || 0
     const x = pad?.axes[0] || 0
-    const bindings: Record<number, Action> = {
-      1: 'reset',
-      11: 'service',
-      12: 'item',
-      2: 'flow',
-      3: 'cam',
-      4: 'down',
-      5: 'up',
-      9: 'pause',
-      8: 'tele',
-    }
     if (pad)
       for (const k in bindings) {
         if (b(+k) > 0.5 && !this.last[+k]) this.action(bindings[k])
         this.last[+k] = b(+k) > 0.5
       }
+    const left = down('left'), right = down('right')
+    const analog = !left && !right && Math.abs(x) > 0.07
     return {
       nitro: down('nitro') || b(10) > 0.5,
       gas: Math.max(+down('gas'), b(7)),
       brake: Math.max(+down('brake'), b(6)),
-      steer: clamp(
-        +down('right') - +down('left') + Math.sign(x) * Math.max(0, (Math.abs(x) - 0.07) / 0.93),
-        -1,
-        1,
-      ),
+      steer: analog ? Math.sign(x) * clamp((Math.abs(x) - 0.07) / 0.93) : +right - +left,
       hand: down('hand') || b(0) > 0.5,
-      analog: Math.abs(x) > 0.07,
+      analog,
     }
   }
 }

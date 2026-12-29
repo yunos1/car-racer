@@ -10,6 +10,7 @@ import {
   MODE_DUEL,
   MODE_STORM,
   MODE_CARGO,
+  stormInterval,
 } from './data'
 import { Duel, Endurance, stormNames } from './endurance'
 import { Powerups } from './powerups'
@@ -96,7 +97,10 @@ export class Challenges {
     if (r.mode === MODE_STORM || r.mode === MODE_CARGO) this.endurance = new Endurance(r)
     if (r.mode === MODE_ITEMS) this.powers = new Powerups(r)
     if (r.mode === MODE_CLOCK) this.gates = checkpoints(r.road)
-    if (r.mode === MODE_DRIFT || r.mode === MODE_STUNT) r.v.tune = { ...r.v.tune, esc: 0, tcs: 0 }
+    if (r.mode === MODE_DRIFT || r.mode === MODE_STUNT) {
+      r.v.drifting = true
+      r.v.tune = { ...r.v.tune, esc: 0, tcs: 0 }
+    }
   }
   get nextGate() {
     const n = this.gates.length
@@ -299,7 +303,7 @@ export class Challenges {
         '　·　车况 ' +
         Math.ceil(e.health) +
         '%' +
-        (e.stage < 4 ? '　·　' + Math.ceil(35 * (e.stage + 1) - r.time) + ' 秒后升级' : '')
+        (e.stage < 4 ? '　·　' + Math.ceil(stormInterval * (e.stage + 1) - r.time) + ' 秒后升级' : '')
       )
     }
     if (r.mode === MODE_ESCAPE)

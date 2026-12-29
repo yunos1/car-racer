@@ -1,4 +1,4 @@
-import { clamp, MODE_ACADEMY, MODE_STORM, weather } from './data'
+import { clamp, MODE_ACADEMY, MODE_FREE, MODE_STORM, stormInterval, weather } from './data'
 
 // The first six IDs are part of the save format and the leaderboard key.
 export const SUNNY = 0,
@@ -30,7 +30,7 @@ export class Atmosphere {
   cloud = 0
   fog = 0
   wet = 0
-  rain = false // short-lived downpour from an incident
+  rain = false // local shower, independent of the forecast front
   hadRain = false
   constructor(public weather: number) {
     this.setSky(weather)
@@ -43,13 +43,15 @@ export class Atmosphere {
     this.fog = haze[id]
   }
   get currentWeather() {
-    return this.rain ? STORM : this.weather
+    return this.weather
   }
   advance(dt: number) {
     const id = this.currentWeather
-    this.sky = slew(this.sky, rainRate[id], dt * 0.19)
-    this.cloud = slew(this.cloud, cover[id], dt * 0.099)
-    this.fog = slew(this.fog, haze[id], dt * 0.1)
+    // A short shower can wet the road without switching the whole sky, fog,
+    // HUD and replay to a storm and immediately back again.
+    this.sky = slew(this.sky, Math.max(rainRate[id], this.rain ? 0.56 : 0), dt * 0.12)
+    this.cloud = slew(this.cloud, cover[id], dt * 0.065)
+    this.fog = slew(this.fog, haze[id], dt * 0.07)
     this.wet = waterBalance(this.wet, this.sky, this.cloud, dt)
     this.hadRain ||= this.sky > 0.1
   }
@@ -59,8 +61,7 @@ export type Front = { at: number; id: number; label: string }
 const front = (at: number, id: number, label = weather[id]): Front => ({ at, id, label })
 
 // Same venue, mode and start produce the same forecast on the grid and in
-// the race. Only race-control incidents can interrupt it. The rally retains
-// its two distance triggers, so a slower driver still sees both transitions.
+// the race. The rally has one distance trigger, independent of driver pace.
 export class Forecast {
   fronts: Front[]
   private period = 0
@@ -75,30 +76,27 @@ export class Forecast {
     if (mode === MODE_ACADEMY) return
     if (mode === MODE_STORM) {
       this.fronts = [start, STORM, SNOW, STORM, STORM].map((id, i) =>
-        front(i * 35, id, i ? stormNames[i] : weather[start]),
+        front(i * stormInterval, id, i ? stormNames[i] : weather[start]),
       )
       return
     }
     if (mode === 1) {
       const change = [DRIZZLE, STORM, FOG, MIST, CLOUD, DRIZZLE, DRIZZLE, CLOUD, MIST][start]
-      const last = change === DRIZZLE || change === STORM ? CLEARING : start
-      this.fronts.push(front(length * 0.84 * 0.32, change), front(length * 0.84 * 0.7, last))
+      this.fronts.push(front(length * 0.84 * 0.55, change))
       return
     }
     const cycle = [SUNNY, CLOUD, DRIZZLE, STORM, DRIZZLE, CLEARING, FOG, MIST, SUNNY, WIND, CLOUD]
-    // The canyon gets shorter showers. A time trial packs the front into
-    // one lap, so the driver can plan a change at the first sector line.
+    // The canyon usually skips heavy rain.
     if (map === 2 && start !== STORM) cycle.splice(3, 2)
     if (map === 1) cycle.push(SNOW, MIST)
     if (!cycle.includes(start)) cycle.push(start)
     const first = cycle.indexOf(start)
-    const durations =
-      mode === 0 ? [10, 13, 11, 22, 18, 17, 10, 19, 14] : [17, 21, 13, 29, 24, 32, 14, 21, 18]
+    const durations = [75, 65, 65, 80, 60, 60, 70, 80, 60]
     let at = 0
     for (let i = 0; i < cycle.length; i++) {
       const id = cycle[(first + i) % cycle.length]
       if (i) this.fronts.push(front(at, id))
-      at += durations[id]
+      at += durations[id] * (mode === MODE_FREE ? 2 : 1)
     }
     this.period = at
   }

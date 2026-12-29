@@ -27,9 +27,10 @@ export class Model {
     public car: Car,
     public setup: Tune,
     role: 'player' | 'traffic' | 'ghost' = 'player',
+    compact = false,
   ) {
     const { body, group, hood } = this
-    const detailed = role === 'player'
+    const detailed = role === 'player' && !compact
     group.add(body, hood, this.inside)
     this.inside.visible = hood.visible = false
     const { paint, black, chrome } = coachwork(body, hood, car, setup, this.brake, detailed)
@@ -44,8 +45,8 @@ export class Model {
         this.calipers.push(caliper)
       }
     this.shadow = softShadow(group, car.width * 1.49, car.len * 1.32, 0.96)
-    if (detailed) this.cockpit(black, chrome, paint)
-    if (prefs.quality && role !== 'ghost') {
+    if (role === 'player') this.cockpit(black, chrome, paint)
+    if (!compact && prefs.quality && role !== 'ghost') {
       group.traverse((o) => {
         if (o instanceof T.Mesh && o.material instanceof T.MeshStandardMaterial) o.receiveShadow = true
       })
@@ -92,7 +93,11 @@ export class Model {
     this.shadow.position.y = 0.035 + (v ? v.point.y - p.y : 0)
     if (!v) {
       const radius = this.car.name === 'Dune T6' ? 0.414 : 0.346
-      for (const w of this.wheels) w.position.y = radius - Math.sin(p.pitch) * w.position.z
+      this.brake.color.set(0xcf100a)
+      this.wheels.forEach((w, i) => {
+        this.spinWheel(i, 0)
+        w.position.y = radius - Math.sin(p.pitch) * w.position.z
+      })
       return
     }
     this.brake.color.set(v.brake > 0.12 ? 0xff5a3e : 0xcf100a)

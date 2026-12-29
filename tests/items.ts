@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { achievements } from '../src/achievements'
 import { cars, defaultTune } from '../src/data'
 import { Course } from '../src/course'
 import { empty, Vehicle, dt } from '../src/vehicle'
 
-await R.init()
 assert(achievements.length >= 30)
 assert.equal(new Set(achievements.map((a) => a.id)).size, achievements.length)
 for (let id = 0; id < 5; id++) {
@@ -21,8 +19,7 @@ v.reset(0, 0, 16)
 assert(v.triggerJump())
 for (let i = 0; i < 240; i++) v.step(empty)
 assert(v.lastJumpAirTime > 0.4)
-const before = Math.hypot(v.body.linvel().x, v.body.linvel().z)
+const before = v.speed
 v.applyBoost(5)
-assert(Math.hypot(v.body.linvel().x, v.body.linvel().z) > before + 4)
-v.dispose()
+assert(v.speed > before + 4)
 console.log('achievements, boost pads and jump pads OK')

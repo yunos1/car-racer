@@ -3,7 +3,7 @@ import './panels.css'
 import { Renderer } from './render'
 import { Course } from './course'
 import { beginSeason, calendar, restoreSeason } from './league'
-import type { Race } from './race'
+import { Race } from './race'
 import { Input } from './input'
 import { dt } from './motion'
 import {
@@ -37,16 +37,6 @@ import { pitMenu } from './strategyUI'
 import * as M from './menus'
 const loader = document.querySelector('#load')!
 const progress = loader.querySelector('progress')!
-progress.value = 39
-let RaceClass: typeof Race | undefined
-let starting = false
-async function initialize() {
-  const engine = await import('./engine')
-  RaceClass = await engine.initialize()
-}
-// The self-contained edition already has the bytes and supports immediate
-// keyboard starts. The web menu and garage require no physics download.
-if (location.protocol === 'file:') await initialize()
 progress.value = 72
 restoreSeason()
 normalize()
@@ -72,7 +62,7 @@ let previous = 'home',
   lastY = 0
 const apply = () => {
   document.documentElement.style.setProperty('--scale', String(prefs.scale * 0.01))
-  display.canvas.style.filter = 'brightness(' + prefs.brightness + '%)'
+  display.canvas.style.filter = prefs.brightness === 100 ? '' : 'brightness(' + prefs.brightness + '%)'
   document.body.classList.toggle('reduce', prefs.reduce)
   sound.volume()
   if (race) {
@@ -82,39 +72,12 @@ const apply = () => {
 }
 function free() {
   if (!race) return
-  race.v.dispose()
   race = undefined
   normalize()
   display.build(new Course())
   display.rig.last = -1
 }
-async function startEngine() {
-  if (starting) return
-  starting = true
-  const status = document.createElement('div')
-  status.className = 'pad-status'
-  status.setAttribute('role', 'status')
-  status.textContent = '正在加载物理引擎…'
-  document.body.append(status)
-  ui.inert = true
-  try {
-    await initialize()
-    status.remove()
-  } catch {
-    status.textContent = '物理引擎加载失败，请检查网络并刷新页面'
-    window.setTimeout(() => status.remove(), 4500)
-    return
-  } finally {
-    starting = false
-    ui.inert = false
-  }
-  show('race')
-}
 function show(name: string) {
-  if (name === 'race' && !RaceClass) {
-    void startEngine()
-    return
-  }
   const was = screen
   if (name === 'garage' && was !== name) fromGarage = was
   if (name === 'settings' && was !== name) {
@@ -122,6 +85,8 @@ function show(name: string) {
     settingsTab = 0
   }
   if (!['race', 'pause', 'settings', 'photo', 'result', 'strategy'].includes(name)) free()
+  display.dirty = true
+  input.clearSteering()
   screen = name
   waiting = undefined
   if (name === 'home') {
@@ -141,8 +106,6 @@ function show(name: string) {
   else if (name === 'race') {
     const stage = was === 'league' ? save.season?.results.length : race?.stage
     const school = was === 'academy' || race?.mode === MODE_ACADEMY
-    const Race = RaceClass!
-    race?.v.dispose()
     if (school) {
       const restore = {
         mode: save.mode,
@@ -238,6 +201,7 @@ function action(id: string) {
     else if (screen === 'photo' || screen === 'pause') action('resume')
     else show('home')
   } else if (id === 'resume' && race) {
+    input.clearSteering()
     screen = 'race'
     hud()
     updateHud(race, tele)
@@ -368,6 +332,7 @@ ui.oninput = (e) => {
   if (screen === 'photo' && el.tagName === 'SELECT') el.blur()
   if (screen === 'brief' || screen === 'board' || screen === 'league') show(screen)
   if (screen === 'photo' && race && id === 'weather') {
+    display.probeKey = ''
     race.strategy.photo(+el.value)
   }
   commit()
@@ -390,7 +355,6 @@ function press(a: Action) {
     if (a === 'service' && race.mode !== MODE_ACADEMY) show('strategy')
     if (a === 'manual' && !race.v.electric) {
       prefs.manual = race.v.manual = !race.v.manual
-      race.say(prefs.manual ? '手动换挡' : '自动换挡')
       commit()
     }
     if (race.v.manual && (a === 'up' || a === 'down')) race.v.change(a === 'up' ? 1 : -1)
@@ -506,7 +470,10 @@ window.addEventListener('pointermove', (e) => {
   if (!drag) return
   const dx = e.clientX - lastX,
     dy = e.clientY - lastY
-  if (screen === 'garage') display.rotation -= dx * 0.008
+  if (screen === 'garage') {
+    display.rotation -= dx * 0.008
+    display.dirty = true
+  }
   if (screen === 'photo') {
     display.rig.photoYaw -= dx * 0.008
     display.rig.photoY = clamp(display.rig.photoY + dy * 0.006, 0.01, 1.46)
@@ -518,16 +485,21 @@ window.addEventListener('wheel', (e) => {
   if (screen === 'photo')
     display.rig.distance = clamp(display.rig.distance + e.deltaY * 0.012, 3.7, 14)
 })
+document.addEventListener('visibilitychange', () => {
+  last = -1
+  if (document.hidden && screen === 'race') show('pause')
+})
+let lastRender = -Infinity
 function frame(ms: number) {
   const delta = last < 0 ? 0 : clamp((ms - last) * 0.001, 0, 0.25)
   last = ms
   const controls = input.read()
 
   if (race && screen === 'race') {
-    if (race.countdown <= 0 && !document.hidden) display.adapt(delta)
+    if (!document.hidden) display.adapt(delta)
     acc += delta
     while (acc + 1e-10 >= dt) {
-      race.tick(controls)
+      race.tick(input.forTick(controls))
       acc = Math.max(0, acc - dt)
     }
     if (race.events.announcedAt > lastCue) {
@@ -552,7 +524,13 @@ function frame(ms: number) {
     )
   }
   sound.update(screen === 'race' && !race?.strategy.pit.active ? race?.v : undefined)
-  display.draw(delta, ms * 0.001, race, acc / dt, screen === 'garage', screen === 'photo')
+  // Keep polling input even when a menu is static.
+  const live = screen === 'race' || screen === 'photo' || (screen === 'garage' && drag)
+  const showcase = (screen === 'home' || screen === 'garage') && !prefs.reduce
+  if (display.dirty || live || (showcase && ms - lastRender >= 50)) {
+    display.draw(delta, ms * 0.001, race, acc / dt, screen === 'garage', screen === 'photo')
+    lastRender = ms
+  }
   requestAnimationFrame(frame)
 }
 apply()

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import R from '@dimforge/rapier3d-compat'
 import { cars, defaultTune, maps, MODE_ACADEMY, MODE_FREE, MODE_STORM } from '../src/data'
 import { Course, BED, POOL } from '../src/course'
 import { Race } from '../src/race'
@@ -19,16 +18,15 @@ import {
 } from '../src/tires'
 import { pilot } from './pilot'
 
-await R.init()
 const required = [SUNNY, CLOUD, DRIZZLE, STORM, CLEARING, FOG]
 for (const map of maps) assert(required.every((id) => map.weathers.includes(id)))
 const road = new Course()
 const plan = new Forecast(2, SUNNY, road.length, 0)
-const target = plan.project(road, 0, 190, 19)
+const target = plan.project(road, 0, 560, 19)
 const observed = new Set<number>()
 let highest = 0,
   afterRain = 0
-for (let i = 0; i < 190 / dt; i++) {
+for (let i = 0; i < 560 / dt; i++) {
   const second = i * dt
   const id = plan.fronts[plan.index(second)].id
   observed.add(id)
@@ -47,10 +45,10 @@ for (let i = 0; i < 190 / dt; i++) {
 assert(required.every((id) => observed.has(id)))
 assert(highest > 0.95 && afterRain > 0.78 && road.wet === 0)
 assert.equal(plan.upcoming(0)[0].id, CLOUD)
-assert.equal(plan.upcoming(16)[0].at, 1)
-assert.equal(plan.upcoming(17)[0].id, DRIZZLE)
+assert.equal(plan.upcoming(74)[0].at, 1)
+assert.equal(plan.upcoming(75)[0].id, DRIZZLE)
 assert.equal(new Forecast(MODE_ACADEMY, SUNNY, road.length, 0).upcoming(0).length, 0)
-assert.equal(new Forecast(MODE_STORM, SUNNY, road.length, 0).upcoming(145).length, 0)
+assert.equal(new Forecast(MODE_STORM, SUNNY, road.length, 0).upcoming(180).length, 0)
 
 for (const reverse of [false, true]) {
   const course = new Course(0, reverse, CLEARING)
@@ -75,7 +73,7 @@ for (const reverse of [false, true]) {
   const tunnel = (course.tunnel[0] + course.tunnel[1]) / 2
   assert(course.moisture(tunnel, 0, 0) < initial * 0.2)
   course.weather = STORM
-  for (let j = 0; j < 120 * 16; j++) course.update(dt)
+  for (let j = 0; j < 120 * 21; j++) course.update(dt)
   assert(course.moisture(cross, 1, 0) > 0.96)
 }
 console.log('Forecast, continuous sky, residual moisture, local drying and reflooding OK')
@@ -100,6 +98,7 @@ function probe(id: number, wet: number, wear = 0) {
   const rolling = v.tires.wear
   v.reset(0, 0, 22.22)
   v.tires.fit(id)
+  v.drifting = true
   for (let i = 0; i < 120; i++) v.step({ ...empty, steer: 0.65, hand: i > 30 })
   const drift = v.tires.wear,
     yaw = v.yaw
@@ -107,7 +106,6 @@ function probe(id: number, wet: number, wear = 0) {
   v.reset(0)
   for (let i = 0; i < 240; i++) v.step(empty)
   assert.equal(v.tires.wear, drift)
-  v.dispose()
   return { braking, rolling, drift, yaw }
 }
 const results = [0, 0.45, 1].map((w) => compounds.map((_, i) => probe(i, w)))
@@ -178,7 +176,6 @@ const start = (mode = 2, weather = SUNNY, compound = MEDIUM) => {
   r.strategy.queue()
   r.strategy.queue(INTER)
   assert.equal(pit.queued, undefined)
-  v.dispose()
 }
 {
   const r = start(0)
@@ -201,7 +198,6 @@ const start = (mode = 2, weather = SUNNY, compound = MEDIUM) => {
   r.events.list = []
   r.strategy.checkpoint(r.progress)
   assert(!pit.waitingGreen && pit.active)
-  r.v.dispose()
 }
 {
   const forecast = Array(80).fill(1)
@@ -213,7 +209,7 @@ const start = (mode = 2, weather = SUNNY, compound = MEDIUM) => {
   const distantStorm = Array(24).fill(0).concat(Array(50).fill(1))
   assert(!strategy(distantStorm, 1800, 18, soft, 1, 24 * 18).change)
   assert(strategy(forecast, 1800, 18, soft, 1, 24 * 18).change)
-  const r = start()
+  const r = start(2, DRIZZLE)
   const history = new Set<number>()
   let frozen = 0,
     wetTrack = false
@@ -239,7 +235,6 @@ const start = (mode = 2, weather = SUNNY, compound = MEDIUM) => {
   assert(r.end && !r.failure && wetTrack && r.strategy.pit.stops === 1)
   assert(history.has(WET) && history.size >= 2)
   assert.equal(frozen, (r.rivals[0].pit.stops * PIT_SECONDS) / dt)
-  r.v.dispose()
 }
 {
   const r = start(MODE_FREE)
@@ -248,11 +243,9 @@ const start = (mode = 2, weather = SUNNY, compound = MEDIUM) => {
   r.tick(empty)
   assert.equal(r.road.currentWeather, FOG)
   assert(r.road.fog > 0.95)
-  r.v.dispose()
   const academy = start(MODE_ACADEMY, SUNNY, WET)
   academy.strategy.queue(WET)
   assert.equal(academy.strategy.pit.queued, undefined)
   assert.equal(academy.v.tires.compound, MEDIUM)
-  academy.v.dispose()
 }
 console.log('Pit cost, guard against repeat crossings, AI forecast and full two-lap race OK')

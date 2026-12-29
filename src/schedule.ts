@@ -21,7 +21,7 @@ export const eventNames = {
 }
 
 // Bump this when the planner, terrain or forecast changes incompatibly.
-export const eventVersion = 1
+export const eventVersion = 2
 export type Conditions = {
   map: number
   reverse: boolean
