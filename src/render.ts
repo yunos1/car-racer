@@ -1,0 +1,251 @@
+import { LakeReflection } from './reflection'
+import { Exposure } from './post'
+import * as T from 'three'
+import { dispose, environment, box, lit } from './art'
+import { Rig } from './camera'
+import { Course } from './course'
+import { Landscape } from './landscape'
+import { Model } from './model'
+import { save, prefs, tune } from './save'
+import { Effects, Interior } from './effects'
+import type { Race } from './race'
+import { cars, defaultTune, MODE_ACADEMY, MODE_ESCAPE } from './data'
+import { interpolate } from './motion'
+export class Renderer {
+  canvas = document.querySelector<HTMLCanvasElement>('#world')!
+  renderer = new T.WebGLRenderer({
+    canvas: this.canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
+  })
+  scene = new T.Scene()
+  post = new Exposure()
+  reflection = new LakeReflection()
+  beams = new T.SpotLight(0xfff4d8, 0, 56, 0.54, 0.64, 1.04)
+  rig = new Rig()
+  model!: Model
+  land!: Landscape
+  interior?: Interior
+  field: Model[] = []
+  ghost?: Model
+  effects?: Effects
+  rotation = 0
+  // A local reflection probe is baked once at each venue/light change. It is
+  // never updated inside the six cube passes, and never captures the cars.
+  probe = new T.WebGLCubeRenderTarget(128, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  })
+  probeCamera = new T.CubeCamera(0.2, 1500, this.probe)
+  skyFallback = environment()
+  probeKey = ''
+  capture(hour: number) {
+    const key = [this.land.road.id, hour, this.land.road.weather, prefs.quality].join('-')
+    if (key === this.probeKey) return
+    this.probeKey = key
+    this.scene.environment = this.skyFallback
+    // Neither the cube probe nor the first photo under new lighting may
+    // sample a lake image captured under the previous sky.
+    this.reflection.previous = undefined
+    this.land.sea.material.uniforms.reflected.value = 0
+    if (!prefs.quality) return
+    const oldSky = this.land.sky.position.clone()
+    this.probeCamera.position.copy(this.model.group.position)
+    this.probeCamera.position.y += 1.16
+    this.land.sky.position.copy(this.probeCamera.position)
+    const hidden = this.scene.children.filter((o) => o.visible && o !== this.land.group)
+    for (const o of hidden) o.visible = false
+    this.probeCamera.update(this.renderer, this.scene)
+    for (const o of hidden) o.visible = true
+    this.land.sky.position.copy(oldSky)
+    this.scene.environment = this.probe.texture
+  }
+  constructor() {
+    this.scene.add(this.beams, this.beams.target)
+    this.scene.environment = this.skyFallback
+    this.scene.fog = new T.FogExp2(0xe3f2fa, 0.003)
+    this.resize()
+    addEventListener('resize', () => this.resize())
+  }
+  resize() {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, [0.7, 1, 1.6][prefs.quality]))
+    this.renderer.setSize(innerWidth, innerHeight, false)
+    this.rig.cam.aspect = innerWidth / innerHeight
+    this.rig.cam.updateProjectionMatrix()
+  }
+  build(course: Course, race?: Race) {
+    this.field.forEach((m) => dispose(m.group))
+    this.field = []
+    if (this.ghost) {
+      dispose(this.ghost.group)
+      this.ghost = undefined
+    }
+    if (this.effects) {
+      dispose(this.effects.group)
+      this.effects = undefined
+    }
+    if (this.land) {
+      this.land.sun.shadow.dispose()
+      this.land.sea.material.uniforms.depthAtlas.value?.dispose()
+      this.reflection.previous = undefined
+      dispose(this.land.group)
+    }
+    this.renderer.shadowMap.enabled = prefs.quality > 0
+    this.renderer.shadowMap.type = T.PCFShadowMap
+    this.renderer.shadowMap.autoUpdate = false
+    this.probeKey = ''
+    this.land = new Landscape(course, prefs.quality)
+    this.scene.add(this.land.group)
+    this.car()
+    if (!race) return
+    if (race.mode === MODE_ACADEMY || race.stage !== undefined) {
+      dispose(this.model.group)
+      this.model = new Model(race.v.car, race.v.tune)
+      this.scene.add(this.model.group)
+    }
+    this.effects = new Effects(race)
+    this.scene.add(this.effects.group)
+    for (const rival of race.lineup) {
+      const c = cars[rival.car]
+      const model = new Model(c, defaultTune(c), 'traffic')
+      if (race.mode === MODE_ESCAPE) {
+        for (const sign of [-1, 1])
+          box(
+            model.body,
+            lit(sign < 0 ? 0xff443c : 0x438cff),
+            sign * 0.29,
+            c.roof + 0.07,
+            0,
+            0.54,
+            0.12,
+            0.25,
+          )
+      }
+      this.field.push(model)
+      this.scene.add(model.group)
+    }
+    if (race.ghostData.length) {
+      const car = cars[race.ghostRun?.car ?? save.car]
+      this.ghost = new Model(car, defaultTune(car), 'ghost')
+      const paint = new T.MeshBasicMaterial({
+        color: 0x86f1ff,
+        transparent: true,
+        opacity: 0.21,
+        depthWrite: false,
+      })
+      this.ghost.group.traverse((o) => {
+        if (o instanceof T.Mesh) {
+          o.material.map?.dispose()
+          o.material.dispose()
+          o.material = paint
+        }
+      })
+      this.scene.add(this.ghost.group)
+    }
+  }
+  car() {
+    this.interior?.dispose()
+    this.interior = undefined
+    if (this.model) dispose(this.model.group)
+    this.model = new Model(cars[save.car], tune())
+    this.scene.add(this.model.group)
+  }
+  draw(dt: number, time: number, race?: Race, f = 0, garage = false, photo = false) {
+    const v = race?.v
+    const { model: m, scene, rig, land } = this
+    const cam = rig.cam
+    const view = v && !photo ? prefs.view : 2
+    m.body.visible = view > 1
+    m.inside.visible = view === 0
+    m.hood.visible = view === 1
+    m.wheels.forEach((w) => (w.visible = view > 1))
+    if (v) {
+      const pose = interpolate(v.prev, v.pose, f)
+      m.place(pose, v)
+      rig.follow(v, pose, dt, photo)
+    } else {
+      const y = land.road.at(0).y + 0.011
+      m.place({ x: 0, z: 0, h: 0, y, pitch: 0, roll: 0 })
+      rig.showcase(
+        y,
+        garage,
+        garage ? this.rotation : prefs.reduce ? 0 : Math.sin(time * 0.134) * 0.031,
+      )
+    }
+    const tunnel = !!v && v.road.inTunnel(v.point.s, v.point.path)
+    land.light(
+      scene,
+      race?.mode === MODE_ACADEMY ? 1 : race ? race.hour : 2,
+      time,
+      cam.position.y,
+      tunnel,
+    )
+    // Keep the shadow texels aligned while the car moves along the road.
+    const target = land.sun.target.position.copy(m.group.position)
+    const step = 108 / land.sun.shadow.mapSize.x
+    target
+      .multiplyScalar(1 / step)
+      .round()
+      .multiplyScalar(step)
+    land.sun.position.normalize().multiplyScalar(128).add(target)
+    land.sky.position.copy(cam.position)
+    this.capture(race?.mode === MODE_ACADEMY ? 1 : race ? race.hour : 2)
+    if (race) {
+      this.field.forEach((m, i) => {
+        const ai = race.lineup[i]
+        if (!race.rivals.includes(ai) || ai.pit.active) {
+          m.group.visible = false
+          return
+        }
+        const fwd = ai.s - race.progress
+        const distance = Math.hypot(ai.pose.x - v!.pose.x, ai.pose.z - v!.pose.z)
+        m.group.visible =
+          distance < (prefs.quality === 0 ? 95 : 240) && !(view <= 1 && Math.abs(fwd) < 3)
+        if (!m.group.visible) return
+        m.place(ai.pose)
+        m.wheels.forEach((_, j) =>
+          m.spinWheel(j, ai.s / (m.car.name === 'Dune T6' ? 0.414 : 0.346)),
+        )
+      })
+      if (this.ghost) {
+        const pose = race.ghostPose
+        this.ghost.group.visible =
+          !!pose && Math.hypot(pose.x - race.v.pose.x, pose.z - race.v.pose.z) > 2.5
+        if (pose) this.ghost.place(pose)
+      }
+      this.effects?.update(dt, cam)
+      if (view === 0) {
+        this.interior ??= new Interior(m)
+        this.interior.render(this.renderer, scene, race, dt)
+      }
+    }
+    if (
+      v &&
+      (tunnel ||
+        v.depth > 0.15 ||
+        v.road.blackout ||
+        v.road.fog > 0.45 ||
+        v.road.sky > 0.65 ||
+        v.road.dusk > 0.55 ||
+        (race?.hour === 3 && race?.mode !== MODE_ACADEMY))
+    ) {
+      const p = v.pose
+      this.beams.intensity = tunnel && v.road.blackout ? 470 : v.depth > 0.15 ? 97 : 59
+      this.beams.color.set([0xf5fcff, 0xffde8d, 0x95edff][v.tune.light])
+      this.beams.position.set(
+        p.x + Math.sin(p.h) * 2.29,
+        p.y + 0.78 + p.pitch * 2.29,
+        p.z - Math.cos(p.h) * 2.29,
+      )
+      this.beams.target.position.set(
+        p.x + Math.sin(p.h) * 18,
+        p.y + p.pitch * 18 - 1.72,
+        p.z - Math.cos(p.h) * 18,
+      )
+    } else this.beams.intensity = 0
+    this.reflection.update(this.renderer, scene, cam, land, tunnel)
+    this.renderer.shadowMap.needsUpdate = land.sun.castShadow
+    this.post.draw(this.renderer, scene, cam, photo ? 0 : v?.speed || 0)
+  }
+}

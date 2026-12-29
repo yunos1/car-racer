@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101621"><link rel="icon" href="./mark.svg"><title>驭境巡航 · CRUISE HORIZON</title>
+<style>body{margin:0;background:#0b1320;color:white;font-family:system-ui,sans-serif}#load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:16px;z-index:99;background:radial-gradient(ellipse at top,#243a54,#0b1320)}#load progress{width:320px;accent-color:#ff6127}#load b{font-size:32px;font-style:italic}#load small{letter-spacing:3px}</style>
+</head><body><canvas id="world"></canvas><main id="ui"></main><div id="load"><b>驭境巡航</b><progress max="100" value="8"></progress><small>正在加载驾驶系统</small></div>
+<script type="module">
+const load=document.querySelector('#load')
+if(!document.querySelector('#world').getContext('webgl2',{antialias:true,alpha:false}))load.innerHTML='<b>需要 WebGL 2</b><p>请开启浏览器硬件加速并使用支持 WebGL 2 的桌面浏览器。</p>'
+else import('./src/main.ts').catch(error=>{console.error(error);load.innerHTML='<b>启动失败</b><p>请使用本地服务打开，或刷新重试。</p>'})
+</script></body></html>
